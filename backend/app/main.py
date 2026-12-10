@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
@@ -118,16 +118,27 @@ async def health():
 app.include_router(router)
 
 # Serve frontend static files in production.
-# The Dockerfile copies the built frontend to /app/static.
+# The Dockerfile copies the built frontend, plus the standalone pages in /pages, to /app/static.
 # In local dev, this directory doesn't exist so the catch-all is never registered.
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+def static_response(static_dir: Path, full_path: str):
+    root = static_dir.resolve()
+    target = (root / full_path).resolve()
+    if full_path and target.is_relative_to(root):
+        if target.is_file():
+            return FileResponse(target)
+        if (target / "index.html").is_file():
+            if not full_path.endswith("/"):
+                return RedirectResponse(f"/{full_path}/", status_code=308)
+            return FileResponse(target / "index.html")
+    return FileResponse(root / "index.html")
+
 
 if STATIC_DIR.is_dir():
     app.mount("/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="static-assets")
 
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
-        file_path = STATIC_DIR / full_path
-        if full_path and file_path.is_file():
-            return FileResponse(file_path)
-        return FileResponse(STATIC_DIR / "index.html")
+        return static_response(STATIC_DIR, full_path)

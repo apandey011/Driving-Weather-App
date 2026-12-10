@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Morning Paper</title>
+  <meta name="description" content="Forecasting how much a stock will move today from the financial news that arrived overnight. Virginia Tech CS/CMDA/STAT 3654 final project by Aadi Pandey, Christian Ayad and Peter Chen.">
+  <meta property="og:title" content="The Morning Paper">
+  <meta property="og:description" content="Forecasting relative stock volatility with financial news and historical similarity.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://aadipandey.com/morning-paper/figures/fig01_pipeline.png">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&family=UnifrakturMaguntia&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#overview">Skip to content</a>
+
+  <header class="masthead">
+    <div class="wrap">
+      <div class="masthead-strip">
+        <span>Virginia Tech · CS/CMDA/STAT 3654 · Final Project</span>
+        <span>Fall 2026</span>
+      </div>
+      <h1 class="title">The Morning Paper</h1>
+      <div class="dateline">
+        <span>Forecasting relative stock volatility with financial news and historical similarity</span>
+        <span>Aadi Pandey · Christian Ayad · Peter Chen</span>
+      </div>
+      <nav class="sections" aria-label="Sections">
+        <a href="#overview">Overview</a>
+        <a href="#data">Data</a>
+        <a href="#method">Method</a>
+        <a href="#results">Results</a>
+        <a href="#demo">Demo</a>
+        <a href="#limits">Limitations</a>
+        <a href="#team">Team</a>
+        <a href="#links">Links</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section id="overview" class="wrap lead">
+      <div class="lead-story">
+        <p class="kicker">Front page</p>
+        <h2 class="headline">News helps forecast how much a stock will move. Earnings do most of the work.</h2>
+        <p class="deck">We built a 9:00 AM outlook for 58 large U.S. stocks from overnight financial news and price history. On 6,438 held-out stock-mornings, adding news to a prices-only model raised the wildest-fifth hit rate from 26.3% to 32.6%.</p>
+        <div class="columns">
+          <p>Financial news arrives faster than any individual investor can read it. The Morning Paper asks a narrower question than "where is this stock going?": <em>how far is it likely to travel today, compared with its own recent normal?</em> We measure that as normalized true range: today's high-to-low travel, including any overnight gap, divided by the stock's average over the previous 20 trading days. A value of 1 is a normal day; 2 is twice the usual movement.</p>
+          <p>Every forecast is made at 9:00 AM Eastern from the news published since 9:00 AM on the previous trading day. A pretrained language model labels each article's event type, relevance and impact. Those labels become ten news features, which join three price features and an official SEC earnings flag. We compare a weighted k-nearest-neighbors model, which answers by pointing to similar past mornings, with linear regression, gradient boosting and simple baselines. Every model is evaluated walk-forward, so no forecast ever sees the future.</p>
+        </div>
+        <div class="actions">
+          <a class="button primary" href="files/the-morning-paper.pdf">Read the paper (PDF)</a>
+          <a class="button" href="files/the-morning-paper-slides.pptx">Slides</a>
+          <a class="button" href="https://github.com/chrisayad/morning-paper">Code on GitHub</a>
+          <a class="button" href="#demo">Try the demo</a>
+        </div>
+      </div>
+      <aside class="lead-side" aria-label="Project in numbers">
+        <h3 class="side-title">By the numbers</h3>
+        <dl class="stats">
+          <div><dt>Articles labeled</dt><dd>155,966</dd></div>
+          <div><dt>Stocks tracked</dt><dd>58</dd></div>
+          <div><dt>Usable stock-mornings</dt><dd>11,542</dd></div>
+          <div><dt>Held-out forecasts</dt><dd>6,438</dd></div>
+        </dl>
+        <h3 class="side-title">Questions we asked</h3>
+        <ol class="questions">
+          <li>Do news features improve volatility forecasts?</li>
+          <li>How does performance compare with price-only models?</li>
+          <li>Can similar past mornings explain the outlook?</li>
+        </ol>
+      </aside>
+    </section>
+
+    <section class="wrap briefs" aria-label="Key findings">
+      <article>
+        <h3>News beats prices alone in every test month</h3>
+        <p>Linear regression with all 14 features outranked the prices-only model in all six held-out months: a 32.6% wildest-fifth hit rate against 26.3%. Random picking scores 20%.</p>
+      </article>
+      <article>
+        <h3>Earnings carry most of the signal</h3>
+        <p>Prices plus the SEC earnings flag alone reach 31.5%; the other news features add 1.1 points. On non-earnings mornings the best hit rate is 27.5%, against a chance rate of 18.8%.</p>
+      </article>
+      <article>
+        <h3>Boosting ranks best; KNN explains itself</h3>
+        <p>Gradient boosting had the best held-out hit rate (32.7%) and the lowest error (MSE 0.204). KNN scored 29.3%, but it can show the past mornings behind every forecast.</p>
+      </article>
+      <article>
+        <h3>A High warning is usually right, but rare</h3>
+        <p>87.5% of High mornings turned out big, yet only 112 mornings got that label, and 85.6% of big days were labeled Usual. Movement ranges held 79.7% of the time, close to their 80% target.</p>
+      </article>
+    </section>
+
+    <section id="data" class="wrap section">
+      <header class="section-head">
+        <p class="kicker">Section A</p>
+        <h2>The data</h2>
+      </header>
+      <div class="two-col">
+        <div>
+          <p><strong>Sources.</strong> Company news from Finnhub, adjusted daily price bars from Massive, and Form 8-K filing times from SEC EDGAR. Price and filing histories go back about two years. The feature table covers 245 trading days, from November 10, 2025 to October 30, 2026.</p>
+          <p><strong>One row is one stock on one morning.</strong> A morning's news is everything published from 9:00 AM on the previous trading day to 9:00 AM that day; weekend and holiday news rolls forward to the next session. Articles are deduplicated, kept only if the headline names the company, and timestamp-corrected by source. Headlines repeated within seven days are left out of the news totals.</p>
+          <p><strong>Outages are excluded, not treated as quiet days.</strong> When Yahoo-sourced article counts fall below 40% of their recent median, the morning is flagged as a suspected feed outage. That removed August 12 to September 1, 2026 from the test period.</p>
+        </div>
+        <div>
+          <table class="data-table">
+            <caption>Dataset and evaluation sample sizes</caption>
+            <tbody>
+              <tr><th scope="row">Labeled articles</th><td>155,966</td></tr>
+              <tr><th scope="row">Stock tickers</th><td>58</td></tr>
+              <tr><th scope="row">Trading days in feature table</th><td>245</td></tr>
+              <tr><th scope="row">Candidate stock-mornings</th><td>14,210</td></tr>
+              <tr><th scope="row">Usable stock-mornings</th><td>11,542</td></tr>
+              <tr><th scope="row">Tuning predictions</th><td>4,756</td></tr>
+              <tr><th scope="row">Held-out predictions</th><td>6,438</td></tr>
+              <tr><th scope="row">Held-out trading days</th><td>111</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="figure-row">
+        <figure class="plate">
+          <a href="figures/fig03_target.png"><img src="figures/fig03_target.png" width="999" height="720" loading="lazy" alt="Histogram of move sizes for ordinary mornings, peaking just below 1, with a density curve for earnings mornings centred near 2 and reference lines at a normal day and at the big-day cutoff of 1.31."></a>
+          <figcaption><span class="fig-no">Figure 1.</span> What we predict: today's true range divided by the previous 20-day average. Earnings mornings, drawn as a curve, move about twice as much as usual. A "big day" is the top 20%.</figcaption>
+        </figure>
+        <div class="figure-text">
+          <h3>Labeling 155,966 articles with an LLM</h3>
+          <p>The pretrained Qwen3.8-27B model reads each headline, plus its summary when there is one, for one company and returns three labels: <strong>event type</strong> (14 categories, from earnings and guidance to commentary and market moves), <strong>relevance</strong> (main, several, passing or none) and <strong>impact</strong> (very negative to very positive). Fixed rules turn the labels into numbers. Impact runs from −2 to +2 and is weighted by relevance, and articles that only report a price move don't count toward sentiment.</p>
+          <p><strong>Checked against people.</strong> On a hand-labeled answer key of 350 articles, the model agreed on event type and impact direction about 89% of the time. Blind audits of 289 more articles found 84% agreement on type and 86–88% on direction. A recurring mistake on mixed analyst headlines, such as a Buy rating kept while the price target is cut, is corrected by rule.</p>
+        </div>
+      </div>
+
+      <figure class="plate wide">
+        <a href="figures/fig04_label_mix.png"><img src="figures/fig04_label_mix.png" width="2100" height="990" loading="lazy" alt="Bar chart of article counts by event type, led by commentary with 63.7 thousand, next to stacked bars showing the share of impact labels within each type."></a>
+        <figcaption><span class="fig-no">Figure 2.</span> LLM labels for the 155,238 articles that enter the features: (a) articles per event type; (b) impact labels within each type. Market-move articles, and articles not about the company, are set to neutral by rule.</figcaption>
+      </figure>
+    </section>
+
+    <section id="method" class="wrap section">
+      <header class="section-head">
+        <p class="kicker">Section B</p>
+        <h2>Method</h2>
+      </header>
+      <figure class="plate wide">
+        <a href="figures/fig01_pipeline.png"><img src="figures/fig01_pipeline.png" width="2100" height="645" loading="lazy" alt="Flow diagram: Finnhub news goes through LLM labeling; news labels, Massive prices and SEC EDGAR filings become ticker-day features at the 9:00 AM cutoff; features feed a weighted KNN and K-means news environments, which produce the morning outlook."></a>
+        <figcaption><span class="fig-no">Figure 3.</span> The pipeline. News, prices and SEC filings become 14 features per stock each morning; a weighted KNN and k-means news environments produce the morning outlook.</figcaption>
+      </figure>
+
+      <div class="two-col">
+        <div>
+          <h3>Weighted k-nearest neighbors</h3>
+          <p>Each stock-morning becomes a point in a 14-dimensional space. Ratio features are logged, every feature is standardized using past data only, and values are clipped to ±3. The model finds the <strong>25 most similar earlier stock-mornings</strong>, never using the same stock within five trading days, and averages how big those days turned out. Each neighbor counts in proportion to</p>
+          <p class="formula">weight = 2<sup>−age / 90</sup> ÷ max(distance, 0.01)</p>
+          <p>so closer and more recent mornings matter more, with a 90-trading-day half-life. The tuned distance weights emphasize story count (4×) and earnings, activity change and 30-day tone (2×).</p>
+          <h3>K-means news environments</h3>
+          <p>Seven clusters, fitted on the 11 news and event features, describe what kind of morning it is, from "Earnings or a flood of news" to "Quiet, news mostly outside trading hours". In the final model, mornings from the same environment count as slightly closer neighbors (distance × 0.8).</p>
+          <h3>The reader-facing outlook</h3>
+          <p>The outlook looks at the 100 nearest past mornings and reports how many of them, scaled to 20, turned out big: <span class="badge tier-usual">Usual</span> below 6 of 20, <span class="badge tier-elevated">Elevated</span> 6–11, <span class="badge tier-high">High</span> 12 or more. A big day means a move above the 80th percentile of all earlier days, so a typical morning sits at 4 of 20. The likely range is the 10th–90th percentile of the neighbors' moves, shown as percent price travel.</p>
+        </div>
+        <div>
+          <table class="data-table features">
+            <caption>The 14 model inputs</caption>
+            <thead><tr><th scope="col">Feature</th><th scope="col">Meaning</th></tr></thead>
+            <tbody>
+              <tr class="group"><th colspan="2" scope="rowgroup">Price</th></tr>
+              <tr><th scope="row"><code>vol_5d</code></th><td>Recent five-day relative volatility</td></tr>
+              <tr><th scope="row"><code>vol_yesterday</code></th><td>Previous day's relative volatility</td></tr>
+              <tr><th scope="row"><code>market_vol</code></th><td>Relative SPY absolute return</td></tr>
+              <tr class="group"><th colspan="2" scope="rowgroup">Filing</th></tr>
+              <tr><th scope="row"><code>earnings</code></th><td>SEC earnings filing before the 9:00 AM cutoff</td></tr>
+              <tr class="group"><th colspan="2" scope="rowgroup">News</th></tr>
+              <tr><th scope="row"><code>story_count</code></th><td>Relative new article volume</td></tr>
+              <tr><th scope="row"><code>outside_hours</code></th><td>Outside-session share minus normal</td></tr>
+              <tr><th scope="row"><code>count_change</code></th><td>Activity relative to the prior two days</td></tr>
+              <tr><th scope="row"><code>days_since_big</code></th><td>Days since major news, capped at 10</td></tr>
+              <tr><th scope="row"><code>price_move_stories</code></th><td>Relative price-reporting activity</td></tr>
+              <tr><th scope="row"><code>strength</code></th><td>Relative relevance-weighted impact</td></tr>
+              <tr><th scope="row"><code>negative_share</code></th><td>Negative portion of impact strength</td></tr>
+              <tr><th scope="row"><code>heavy_events</code></th><td>Relative major-event activity</td></tr>
+              <tr><th scope="row"><code>commentary</code></th><td>Relative opinion-piece activity</td></tr>
+              <tr><th scope="row"><code>tone_30d</code></th><td>Prior 30-day weighted signed tone</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <h3 class="subhead">Evaluation: train on the past, predict the future</h3>
+      <figure class="plate wide">
+        <a href="figures/fig02_walk_forward.png"><img src="figures/fig02_walk_forward.png" width="2100" height="630" loading="lazy" alt="Timeline with initial history from November to December 2025, tuning from January to April 2026 and the held-out test from May to October 2026, with rows of training windows that grow up to each predicted day."></a>
+        <figcaption><span class="fig-no">Figure 4.</span> Walk-forward evaluation. Every trading day is predicted from strictly earlier data. Settings were chosen on the tuning months and frozen; the held-out test months were scored once.</figcaption>
+      </figure>
+      <dl class="metrics">
+        <div><dt>Wildest-fifth hit rate</dt><dd>Of the 20% of stock-mornings predicted to move most, the share that really were in the top 20%. Random picking scores 20%.</dd></div>
+        <div><dt>Mean squared error</dt><dd>Average squared gap between the predicted and actual move size. Lower is better.</dd></div>
+        <div><dt>Rank correlation</dt><dd>Spearman correlation between predicted and actual moves, computed each month and averaged.</dd></div>
+      </dl>
+    </section>
+
+    <section id="results" class="wrap section">
+      <header class="section-head">
+        <p class="kicker">Section C</p>
+        <h2>Results</h2>
+      </header>
+
+      <div class="table-wrap">
+        <table class="data-table benchmarks">
+          <caption>Volatility forecasting benchmarks. Hit rates are percentages; the best held-out result in each column is in bold.</caption>
+          <thead>
+            <tr><th scope="col" rowspan="2">Model</th><th scope="colgroup" colspan="3">Tuning: Jan–Apr 2026</th><th scope="colgroup" colspan="3">Held-out: May–Oct 2026</th></tr>
+            <tr><th scope="col">Hit rate</th><th scope="col">MSE</th><th scope="col">Rank corr.</th><th scope="col">Hit rate</th><th scope="col">MSE</th><th scope="col">Rank corr.</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Always normal</th><td>–</td><td>.333</td><td>–</td><td>–</td><td>.259</td><td>–</td></tr>
+            <tr><th scope="row">Historical median</th><td>–</td><td>.375</td><td>–</td><td>–</td><td>.271</td><td>–</td></tr>
+            <tr><th scope="row">Persistence</th><td>27.8</td><td>.574</td><td>.108</td><td>26.3</td><td>.461</td><td>.133</td></tr>
+            <tr><th scope="row">Linear: prices only</th><td>30.7</td><td>.339</td><td>.105</td><td>26.3</td><td>.254</td><td>.159</td></tr>
+            <tr><th scope="row">Linear: prices + news</th><td>34.2</td><td>.318</td><td>.135</td><td>31.3</td><td>.236</td><td>.188</td></tr>
+            <tr><th scope="row">Linear: prices + earnings</th><td>35.0</td><td>.276</td><td>.149</td><td>31.5</td><td>.208</td><td>.207</td></tr>
+            <tr><th scope="row">Linear: all 14 features</th><td>35.0</td><td>.275</td><td>.157</td><td>32.6</td><td>.206</td><td>.220</td></tr>
+            <tr><th scope="row">Gradient boosting</th><td>34.1</td><td>.289</td><td>.144</td><td><strong>32.7</strong></td><td><strong>.204</strong></td><td><strong>.223</strong></td></tr>
+            <tr><th scope="row">Weighted KNN</th><td>33.8</td><td>.276</td><td>.131</td><td>29.3</td><td>.214</td><td>.147</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="figure-row">
+        <figure class="plate">
+          <a href="figures/fig06_models.png"><img src="figures/fig06_models.png" width="999" height="780" loading="lazy" alt="Dot plot with one row per model showing tuning and held-out hit rates; every model scores lower on the held-out months, with gradient boosting highest at 32.7% and prices-only linear and persistence lowest at 26.3%."></a>
+          <figcaption><span class="fig-no">Figure 5.</span> Wildest-fifth hit rate of each model on the tuning months (gray) and the held-out test months (blue). The shaded band is the 95% range for random picks.</figcaption>
+        </figure>
+        <div class="figure-text">
+          <h3>How much does news add?</h3>
+          <p>Holding the model family fixed isolates the value of the news. Adding the ten news features to prices-only linear regression raised the held-out hit rate from 26.3% to 31.3%, a gain of 5.1 points (90% range: 2.3–7.7). Adding both the news and the official earnings flag gave 32.6%, a gain of 6.4 points (4.0–8.8).</p>
+          <p>Much of that gain comes from recognizing earnings and high-volume news events. Prices plus the earnings flag alone reach 31.5%. On mornings without earnings, hit rates fall to 23.8% for KNN, 26.3% for prices plus earnings and 27.5% for the all-feature model, against a chance rate of 18.8%.</p>
+          <p>Every model scored lower on the held-out months than in tuning, and rank correlations stay modest. Daily volatility is hard to forecast, and small differences between models shouldn't be over-read. These are predictive results, not evidence that news causes the moves.</p>
+        </div>
+      </div>
+
+      <figure class="plate wide">
+        <a href="figures/fig07_monthly.png"><img src="figures/fig07_monthly.png" width="2100" height="780" loading="lazy" alt="Line chart of monthly hit rates for four models from May to October 2026, beside a bar chart showing the all-feature linear model ahead of the prices-only model in every month by 1.6 to 9.4 percentage points."></a>
+        <figcaption><span class="fig-no">Figure 6.</span> Test months one at a time: (a) hit rate of four models; (b) the all-feature linear model minus the prices-only model. August has only seven usable trading days because of the news-feed outage, so its values are noisier.</figcaption>
+      </figure>
+
+      <h3 class="subhead">News environments</h3>
+      <div class="two-col">
+        <div>
+          <table class="data-table">
+            <caption>Held-out news environments. Size is the mean move (1 = normal); big moves exceed 1.318.</caption>
+            <thead><tr><th scope="col">Environment</th><th scope="col">Mornings</th><th scope="col">Size</th><th scope="col">Big</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Earnings or a flood of news</th><td>240</td><td>1.93</td><td>60.0%</td></tr>
+              <tr><th scope="row">Busy news morning</th><td>988</td><td>1.06</td><td>22.0%</td></tr>
+              <tr><th scope="row">Ordinary, long since big news</th><td>1,454</td><td>1.03</td><td>19.8%</td></tr>
+              <tr><th scope="row">Bad-news stretch</th><td>715</td><td>0.98</td><td>16.4%</td></tr>
+              <tr><th scope="row">Ordinary, soon after big news</th><td>1,556</td><td>0.99</td><td>17.0%</td></tr>
+              <tr><th scope="row">Quiet, trading-hours news</th><td>644</td><td>0.95</td><td>14.1%</td></tr>
+              <tr><th scope="row">Quiet, outside-hours news</th><td>841</td><td>0.95</td><td>15.0%</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <p>Seven k-means clusters, fitted on the tuning months, sort every morning by the kind of news around the stock. On the held-out months, only the earnings-heavy environment stands apart: 3.7% of test mornings, an average move nearly twice normal, and a 60% big-move rate. The other environments average 0.95–1.06 times a normal day.</p>
+          <p>Clustering gives useful context, such as the news environment shown in the demo below, but its predictive benefit is not established.</p>
+        </div>
+      </div>
+      <figure class="plate wide">
+        <a href="figures/fig05_environments.png"><img src="figures/fig05_environments.png" width="2100" height="930" loading="lazy" alt="Heatmap of seven cluster centers across eleven news features, beside a dot plot of average move size per cluster in the tuning and test months; the earnings cluster averages about 2, the rest about 1."></a>
+        <figcaption><span class="fig-no">Figure 7.</span> K-means news environments fitted on the tuning months: (a) cluster centers in standard units, where red is above normal and blue is below; (b) average move size per environment.</figcaption>
+      </figure>
+
+      <h3 class="subhead">How reliable is the morning outlook?</h3>
+      <div class="two-col">
+        <div>
+          <table class="data-table">
+            <caption>Held-out outcomes by the label given at 9:00 AM. Coverage is the share of moves inside the predicted range.</caption>
+            <thead><tr><th scope="col">Label</th><th scope="col">Mornings</th><th scope="col">Big days</th><th scope="col">Big rate</th><th scope="col">Coverage</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><span class="badge tier-usual">Usual</span></th><td>6,017</td><td>1,097</td><td>18.2%</td><td>79.6%</td></tr>
+              <tr><th scope="row"><span class="badge tier-elevated">Elevated</span></th><td>309</td><td>87</td><td>28.2%</td><td>84.5%</td></tr>
+              <tr><th scope="row"><span class="badge tier-high">High</span></th><td>112</td><td>98</td><td>87.5%</td><td>72.3%</td></tr>
+              <tr class="total"><th scope="row">All</th><td>6,438</td><td>1,282</td><td>19.9%</td><td>79.7%</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <p>A <strong>High</strong> label is right 87.5% of the time, but it went to only 112 mornings (1.7%) and caught 98 of 1,282 big days. Elevated and High together flagged 421 mornings, with 43.9% precision and 14.4% recall. <strong>85.6% of big days were labeled Usual</strong>, so Usual must never be read as "safe". Most High mornings involve earnings, which are easier to anticipate than surprises.</p>
+          <p>The ranges cover 79.7% of outcomes, close to their 80% target, but only 44.2% of actual big days fall inside them. Stated chances are broadly well calibrated: when the outlook said 15.5% on average across 4,228 mornings, 17.2% turned out big. Several calibration bins are small, though, and one holds only 13 mornings.</p>
+        </div>
+      </div>
+      <div class="figure-row">
+        <figure class="plate">
+          <a href="figures/fig09_label_reliability.png"><img src="figures/fig09_label_reliability.png" width="999" height="1260" loading="lazy" alt="Two bar charts. Top: the share of mornings that turned out big is 18.2% for Usual, 28.2% for Elevated and 87.5% for High. Bottom: of all big days, 85.6% carried the Usual label, 6.8% Elevated and 7.6% High."></a>
+          <figcaption><span class="fig-no">Figure 8.</span> (a) Share of test mornings that turned out big under each 9:00 AM label, with 95% intervals; (b) the label carried by the days that turned out big.</figcaption>
+        </figure>
+        <figure class="plate">
+          <a href="figures/fig08_calibration.png"><img src="figures/fig08_calibration.png" width="999" height="930" loading="lazy" alt="Calibration plot: binned stated chances of a big day against the observed share, with points close to the diagonal from about 9% to 90% and wide intervals for small bins."></a>
+          <figcaption><span class="fig-no">Figure 9.</span> Calibration: the stated chance of a big day against the share of mornings that turned out big, with 95% Wilson intervals.</figcaption>
+        </figure>
+      </div>
+      <figure class="plate wide">
+        <a href="figures/fig10_flag_tradeoff.png"><img src="figures/fig10_flag_tradeoff.png" width="2100" height="870" loading="lazy" alt="Left: share of big days caught against share of mornings flagged, a curve slightly above the random diagonal, with the Elevated and High cutoffs near the bottom left. Right: precision of a flag rises from 20% at a 1-of-20 cutoff to about 87% from 9 of 20 upward."></a>
+        <figcaption><span class="fig-no">Figure 10.</span> Where the warning starts: (a) big days caught against mornings flagged; (b) how often a flag is right at each cutoff. A 4-of-20 cutoff would flag 47.3% of mornings and catch 57.4% of big days, at 24.2% precision.</figcaption>
+      </figure>
+    </section>
+
+    <section id="demo" class="wrap section">
+      <header class="section-head">
+        <p class="kicker">Interactive</p>
+        <h2>Read the paper for any morning</h2>
+      </header>
+      <p class="deck">Each outlook below is the model's real 9:00 AM forecast for the held-out test months, made walk-forward from earlier data only. Pick a morning to see all 58 stocks, then select one to see the past mornings it was compared with.</p>
+      <div class="demo-controls">
+        <button type="button" class="button" id="demo-prev" aria-label="Previous morning">←</button>
+        <label class="field">Morning
+          <select id="demo-day"></select>
+        </label>
+        <button type="button" class="button" id="demo-next" aria-label="Next morning">→</button>
+        <label class="check"><input type="checkbox" id="demo-reveal" checked> Show what happened</label>
+      </div>
+      <p class="demo-summary" id="demo-summary" aria-live="polite">Loading outlooks…</p>
+      <div class="demo-grid">
+        <div class="table-wrap">
+          <table class="data-table demo-table" id="demo-table">
+            <caption class="visually-hidden">Morning outlooks for the selected day, highest chance of a big move first</caption>
+            <thead>
+              <tr>
+                <th scope="col">Stock</th>
+                <th scope="col">Outlook <span class="th-note">similar mornings that were big</span></th>
+                <th scope="col">Likely travel</th>
+                <th scope="col" class="col-env">News environment</th>
+                <th scope="col" class="col-outcome">What happened</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <aside class="demo-detail" id="demo-detail" aria-live="polite"></aside>
+      </div>
+      <p class="fine">Not trading advice. The outlook forecasts how far a price may travel, not which direction it goes. "Likely travel" is the 10th–90th percentile move of the 100 most similar past mornings. "Big" means a move above the 80th percentile of all earlier days. Outlooks come from the final model configuration (same-environment distance multiplier 0.8).</p>
+    </section>
+
+    <section id="limits" class="wrap section">
+      <header class="section-head">
+        <p class="kicker">Section D</p>
+        <h2>Limitations and ethics</h2>
+      </header>
+      <div class="two-col">
+        <div>
+          <h3>What to keep in mind</h3>
+          <ul>
+            <li>About one year of news and 58 large stocks: not every security or market condition.</li>
+            <li>News-feed outages and uneven company coverage change the sample.</li>
+            <li>Timestamp corrections reduce, but can't remove, the risk of leakage from imperfect publication metadata.</li>
+            <li>The earnings flag misses announcements whose SEC filing arrives after 9:00 AM.</li>
+            <li>LLM labels are imperfect, and the categories and weights reflect human judgment.</li>
+            <li>KNN is sensitive to noisy features and unfamiliar conditions; k-means simplifies overlapping environments.</li>
+            <li>We evaluate volatility forecasts, not trading profits.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Using it responsibly</h3>
+          <p>Readers could mistake an outlook for trading advice, or read Usual as "safe". It isn't: most big moves happened on Usual mornings. That's why the outlook shows historical frequencies, ranges, the forecast time and the past mornings behind it, rather than a single confident number. Human label audits and coverage checks help catch misleading output.</p>
+          <h3>Future work</h3>
+          <p>Longer history and more stocks; better feed monitoring and timestamp checks; a reliable earnings calendar; a stronger model for ranking, paired with KNN for examples and ranges; a fresh test of the environment weighting; and predicting direction as a separate task.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="team" class="wrap section">
+      <header class="section-head">
+        <p class="kicker">Section E</p>
+        <h2>The team</h2>
+      </header>
+      <div class="team">
+        <article>
+          <h3>Christian Ayad</h3>
+          <p>Led technical development: data collection and preprocessing, LLM news classification, feature engineering, the machine-learning models, tuning and experimental evaluation.</p>
+        </article>
+        <article>
+          <h3>Aadi Pandey</h3>
+          <p>Developed the project website and the initial project proposal, presenting the project's functionality through an accessible interface and setting its early direction.</p>
+        </article>
+        <article>
+          <h3>Peter Chen</h3>
+          <p>Led research and communication: background research, interpreting results, data visualization, the final presentation, the literature review and the final paper.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="links" class="wrap section">
+      <header class="section-head">
+        <p class="kicker">Section F</p>
+        <h2>Paper, slides and code</h2>
+      </header>
+      <div class="link-cards">
+        <a class="link-card" href="files/the-morning-paper.pdf">
+          <span class="link-label">Final paper</span>
+          <span class="link-title">The Morning Paper: Forecasting Relative Stock Volatility with Financial News and Historical Similarity</span>
+          <span class="link-meta">PDF · 8 pages · ACM format</span>
+        </a>
+        <a class="link-card" href="files/the-morning-paper-slides.pptx">
+          <span class="link-label">Presentation</span>
+          <span class="link-title">Final presentation slides</span>
+          <span class="link-meta">PowerPoint · 15 slides</span>
+        </a>
+        <a class="link-card" href="https://github.com/chrisayad/morning-paper">
+          <span class="link-label">Code</span>
+          <span class="link-title">chrisayad/morning-paper</span>
+          <span class="link-meta">GitHub · Python: collection, labeling, features, models, figures</span>
+        </a>
+      </div>
+
+      <h3 class="subhead">References</h3>
+      <ol class="references">
+        <li>Tim Bollerslev. 1986. Generalized Autoregressive Conditional Heteroskedasticity. <em>Journal of Econometrics</em> 31, 3, 307–327. <a href="https://doi.org/10.1016/0304-4076(86)90063-1">doi:10.1016/0304-4076(86)90063-1</a></li>
+        <li>Tim Bollerslev, Jia Li, and Yuan Xue. 2018. Volume, Volatility, and Public News Announcements. <em>Review of Economic Studies</em> 85, 4, 2005–2041. <a href="https://doi.org/10.1093/restud/rdy003">doi:10.1093/restud/rdy003</a></li>
+        <li>Tom B. Brown et al. 2020. Language Models Are Few-Shot Learners. In <em>Advances in Neural Information Processing Systems</em>, Vol. 33, 1877–1901. <a href="https://arxiv.org/abs/2005.14165">arXiv:2005.14165</a></li>
+        <li>Thomas M. Cover and Peter E. Hart. 1967. Nearest Neighbor Pattern Classification. <em>IEEE Transactions on Information Theory</em> 13, 1, 21–27. <a href="https://doi.org/10.1109/TIT.1967.1053964">doi:10.1109/TIT.1967.1053964</a></li>
+        <li>Sahibsingh A. Dudani. 1976. The Distance-Weighted k-Nearest-Neighbor Rule. <em>IEEE Transactions on Systems, Man, and Cybernetics</em> SMC-6, 4, 325–327. <a href="https://doi.org/10.1109/TSMC.1976.5408784">doi:10.1109/TSMC.1976.5408784</a></li>
+        <li>Jerome H. Friedman. 2001. Greedy Function Approximation: A Gradient Boosting Machine. <em>Annals of Statistics</em> 29, 5, 1189–1232. <a href="https://doi.org/10.1214/aos/1013203451">doi:10.1214/aos/1013203451</a></li>
+        <li>James MacQueen. 1967. Some Methods for Classification and Analysis of Multivariate Observations. In <em>Proceedings of the Fifth Berkeley Symposium on Mathematical Statistics and Probability</em>, Vol. 1, 281–297.</li>
+        <li>Leonard J. Tashman. 2000. Out-of-Sample Tests of Forecasting Accuracy: An Analysis and Review. <em>International Journal of Forecasting</em> 16, 4, 437–450. <a href="https://doi.org/10.1016/S0169-2070(00)00065-0">doi:10.1016/S0169-2070(00)00065-0</a></li>
+        <li>Paul C. Tetlock. 2007. Giving Content to Investor Sentiment: The Role of Media in the Stock Market. <em>Journal of Finance</em> 62, 3, 1139–1168. <a href="https://doi.org/10.1111/j.1540-6261.2007.01232.x">doi:10.1111/j.1540-6261.2007.01232.x</a></li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <span class="footer-title">The Morning Paper</span>
+      <span>Virginia Tech · CS/CMDA/STAT 3654 Final Project · Fall 2026</span>
+      <span>Aadi Pandey · Christian Ayad · Peter Chen</span>
+    </div>
+  </footer>
+
+  <script src="demo.js" defer></script>
+</body>
+</html>

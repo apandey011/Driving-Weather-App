@@ -23,6 +23,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/app ./app
 COPY --from=frontend-build /build/dist ./static
+COPY pages/ ./static/
 
 RUN useradd -m -u 1000 appuser
 USER appuser
