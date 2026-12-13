@@ -1,4 +1,4 @@
-import { toF, toMph, weatherEmoji, formatDuration, formatDurationCompact, formatTime } from "./utils";
+import { toF, toMph, weatherEmoji, LIKELY_RAIN_PROBABILITY, formatDuration, formatDurationCompact, formatTime } from "./utils";
 
 describe("toF", () => {
   it("converts 0°C to 32°F", () => {
@@ -67,6 +67,29 @@ describe("weatherEmoji", () => {
 
   it("returns lightning for code 95", () => {
     expect(weatherEmoji(95)).toBe("\u26A1");
+  });
+
+  it("returns rain-likely for partly cloudy with high precip probability", () => {
+    expect(weatherEmoji(2, 74)).toBe("\uD83C\uDF26\uFE0F");
+  });
+
+  it("returns rain-likely for clear sky with high precip probability", () => {
+    expect(weatherEmoji(0, 80)).toBe("\uD83C\uDF26\uFE0F");
+  });
+
+  it("upgrades at exactly the threshold", () => {
+    expect(weatherEmoji(3, LIKELY_RAIN_PROBABILITY)).toBe("\uD83C\uDF26\uFE0F");
+  });
+
+  it("keeps cloud icon just below the threshold", () => {
+    expect(weatherEmoji(3, LIKELY_RAIN_PROBABILITY - 1)).toBe("\u26C5");
+  });
+
+  it("does not change icons for codes that already describe weather", () => {
+    expect(weatherEmoji(45, 90)).toBe("\uD83C\uDF2B\uFE0F");
+    expect(weatherEmoji(65, 90)).toBe("\uD83C\uDF27\uFE0F");
+    expect(weatherEmoji(75, 90)).toBe("\u2744\uFE0F");
+    expect(weatherEmoji(95, 90)).toBe("\u26A1");
   });
 });
 

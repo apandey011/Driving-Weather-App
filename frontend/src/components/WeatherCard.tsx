@@ -21,7 +21,7 @@ export default function WeatherCard({ waypoint, useFahrenheit }: Props) {
   return (
     <div className="weather-card">
       <div className="weather-card-header">
-        <span className="weather-emoji">{weatherEmoji(weather.weather_code)}</span>
+        <span className="weather-emoji">{weatherEmoji(weather.weather_code, weather.precipitation_probability)}</span>
         <span className="weather-time">
           +{minutes_from_start} min ({formatTime(estimated_time)})
         </span>

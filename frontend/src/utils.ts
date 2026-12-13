@@ -6,7 +6,14 @@ export function toMph(kmh: number): number {
   return Math.round(kmh * 0.621371);
 }
 
-export function weatherEmoji(code: number): string {
+// Probability (%) at or above which a clear/cloudy hour gets a rain icon.
+export const LIKELY_RAIN_PROBABILITY = 50;
+
+// `code` is Open-Meteo's single most-likely outcome; `precipProbability` comes
+// from its ensemble runs. They can disagree (e.g. "partly cloudy" with 74% rain
+// chance), so for codes 0-3 a high probability upgrades the icon to rain-likely.
+export function weatherEmoji(code: number, precipProbability = 0): string {
+  if (code <= 3 && precipProbability >= LIKELY_RAIN_PROBABILITY) return "\uD83C\uDF26\uFE0F";
   if (code === 0) return "\u2600\uFE0F";
   if (code <= 3) return "\u26C5";
   if (code <= 48) return "\uD83C\uDF2B\uFE0F";

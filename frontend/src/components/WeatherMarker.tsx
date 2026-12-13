@@ -41,7 +41,7 @@ export default memo(function WeatherMarker({ waypoint, useFahrenheit, isSelected
         onClick={onSelect}
       >
         <div className={`marker-content${dimmed ? " marker-content-dimmed" : ""}`} style={{ transform: `scale(${scale})` }}>
-          <span>{weatherEmoji(weather.weather_code)}</span>
+          <span>{weatherEmoji(weather.weather_code, weather.precipitation_probability)}</span>
           <span>{useFahrenheit ? toF(weather.temperature_c) : Math.round(weather.temperature_c)}&deg;</span>
         </div>
       </AdvancedMarker>
