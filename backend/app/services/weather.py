@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 import httpx
 
@@ -19,6 +19,7 @@ HOURLY_PARAMS = [
     "weather_code",
     "wind_speed_10m",
     "relative_humidity_2m",
+    "is_day",
 ]
 
 WMO_CODES = {
@@ -31,9 +32,13 @@ WMO_CODES = {
     51: "Light drizzle",
     53: "Moderate drizzle",
     55: "Dense drizzle",
+    56: "Light freezing drizzle",
+    57: "Dense freezing drizzle",
     61: "Slight rain",
     63: "Moderate rain",
     65: "Heavy rain",
+    66: "Light freezing rain",
+    67: "Heavy freezing rain",
     71: "Slight snow",
     73: "Moderate snow",
     75: "Heavy snow",
@@ -58,8 +63,15 @@ async def _fetch_weather_for_point(
     lng: float,
     target_time: datetime,
 ) -> WeatherData:
-    """Fetch hourly forecast for a single point and extract the closest hour."""
-    date_str = target_time.strftime("%Y-%m-%d")
+    """Fetch hourly forecast for a single point and extract the closest hour.
+
+    Open-Meteo is asked for GMT timestamps so the hourly array lines up with
+    the UTC hour of ``target_time`` (index = UTC hour).
+    """
+    if target_time.tzinfo is None:
+        target_time = target_time.replace(tzinfo=timezone.utc)
+    utc_time = target_time.astimezone(timezone.utc)
+    date_str = utc_time.strftime("%Y-%m-%d")
     async with _semaphore:
         response = await request_with_retry(
             client,
@@ -71,7 +83,7 @@ async def _fetch_weather_for_point(
                 "hourly": ",".join(HOURLY_PARAMS),
                 "start_date": date_str,
                 "end_date": date_str,
-                "timezone": "auto",
+                "timezone": "GMT",
             },
         )
     response.raise_for_status()
@@ -85,9 +97,15 @@ async def _fetch_weather_for_point(
     hourly = data["hourly"]
 
     # Use the nearest hour index
-    idx = min(target_time.hour, len(hourly["time"]) - 1)
+    idx = min(utc_time.hour, len(hourly["time"]) - 1)
 
     weather_code = hourly["weather_code"][idx]
+    is_day_values = hourly.get("is_day")
+    is_day = (
+        bool(is_day_values[idx])
+        if is_day_values and is_day_values[idx] is not None
+        else None
+    )
 
     return WeatherData(
         temperature_c=hourly["temperature_2m"][idx],
@@ -98,6 +116,7 @@ async def _fetch_weather_for_point(
         weather_description=WMO_CODES.get(weather_code, "Unknown"),
         wind_speed_kmh=hourly["wind_speed_10m"][idx],
         humidity_percent=hourly["relative_humidity_2m"][idx],
+        is_day=is_day,
     )
 
 

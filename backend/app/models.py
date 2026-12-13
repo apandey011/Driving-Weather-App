@@ -26,6 +26,7 @@ class WeatherData(BaseModel):
     weather_description: str
     wind_speed_kmh: float
     humidity_percent: int
+    is_day: bool | None = None
 
 
 class Waypoint(BaseModel):

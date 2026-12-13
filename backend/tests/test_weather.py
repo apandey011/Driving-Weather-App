@@ -1,6 +1,6 @@
 """Tests for app.services.weather — Open-Meteo API client."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -42,6 +42,7 @@ def _hourly_response(
     weather_code: int = 1,
     wind_speed: float = 12.0,
     humidity: int = 65,
+    is_day: int | None = 1,
 ) -> dict:
     """Build a mock Open-Meteo hourly response."""
     times = [f"2026-02-16T{h:02d}:00" for h in range(hour_count)]
@@ -55,6 +56,7 @@ def _hourly_response(
             "weather_code": [weather_code] * hour_count,
             "wind_speed_10m": [wind_speed] * hour_count,
             "relative_humidity_2m": [humidity] * hour_count,
+            "is_day": [is_day] * hour_count,
         }
     }
 
@@ -93,7 +95,7 @@ class TestGetWeatherForWaypoints:
         assert "longitude=-122.42" in url
         assert "start_date=2026-02-16" in url
         assert "end_date=2026-02-16" in url
-        assert "timezone=auto" in url
+        assert "timezone=GMT" in url
         # Check hourly params
         for param in HOURLY_PARAMS:
             assert param in url
@@ -132,6 +134,56 @@ class TestGetWeatherForWaypoints:
 
     @pytest.mark.asyncio
     @respx.mock
+    async def test_non_utc_time_uses_utc_date_and_hour(self):
+        """8pm in UTC-8 is 04:00 UTC the next day: fetch that day, index 4."""
+        resp_data = _hourly_response()
+        resp_data["hourly"]["temperature_2m"] = list(range(24))
+        route = respx.get(OPEN_METEO_URL).mock(
+            return_value=httpx.Response(200, json=resp_data)
+        )
+        pst = timezone(timedelta(hours=-8))
+        wp = Waypoint(
+            location=LatLng(lat=37.77, lng=-122.42),
+            minutes_from_start=0,
+            estimated_time=datetime(2026, 2, 16, 20, 0, tzinfo=pst),
+        )
+        await get_weather_for_waypoints([wp])
+
+        url = str(route.calls[0].request.url)
+        assert "start_date=2026-02-17" in url
+        assert "end_date=2026-02-17" in url
+        assert wp.weather is not None
+        assert wp.weather.temperature_c == 4.0
+
+    @pytest.mark.asyncio
+    @respx.mock
+    @pytest.mark.parametrize("raw, expected", [(1, True), (0, False), (None, None)])
+    async def test_is_day_mapped_to_bool(self, raw, expected):
+        respx.get(OPEN_METEO_URL).mock(
+            return_value=httpx.Response(200, json=_hourly_response(is_day=raw))
+        )
+        wp = _make_wp()
+        await get_weather_for_waypoints([wp])
+
+        assert wp.weather is not None
+        assert wp.weather.is_day is expected
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_missing_is_day_is_none(self):
+        resp_data = _hourly_response()
+        del resp_data["hourly"]["is_day"]
+        respx.get(OPEN_METEO_URL).mock(
+            return_value=httpx.Response(200, json=resp_data)
+        )
+        wp = _make_wp()
+        await get_weather_for_waypoints([wp])
+
+        assert wp.weather is not None
+        assert wp.weather.is_day is None
+
+    @pytest.mark.asyncio
+    @respx.mock
     async def test_wmo_code_mapped_to_description(self):
         respx.get(OPEN_METEO_URL).mock(
             return_value=httpx.Response(200, json=_hourly_response(weather_code=45))
@@ -142,6 +194,10 @@ class TestGetWeatherForWaypoints:
         assert wp.weather is not None
         assert wp.weather.weather_description == WMO_CODES[45]
         assert wp.weather.weather_description == "Fog"
+
+    @pytest.mark.parametrize("code", [56, 57, 66, 67])
+    def test_freezing_codes_have_descriptions(self, code):
+        assert "freezing" in WMO_CODES[code].lower()
 
     @pytest.mark.asyncio
     @respx.mock
