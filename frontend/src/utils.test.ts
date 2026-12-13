@@ -1,4 +1,8 @@
-import { toF, toMph, weatherEmoji, LIKELY_RAIN_PROBABILITY, formatDuration, formatDurationCompact, formatTime } from "./utils";
+import {
+  toF, toMph, weatherEmoji, weatherIcon, LIKELY_PRECIP_PROBABILITY, SNOW_MAX_TEMP_C, WINDY_KMH,
+  formatDuration, formatDurationCompact, formatTime,
+} from "./utils";
+import type { IconWeather } from "./utils";
 
 describe("toF", () => {
   it("converts 0°C to 32°F", () => {
@@ -32,64 +36,153 @@ describe("toMph", () => {
   });
 });
 
-describe("weatherEmoji", () => {
-  it("returns sun for code 0", () => {
-    expect(weatherEmoji(0)).toBe("\u2600\uFE0F");
+describe("weatherIcon", () => {
+  // Built from code points so the expected values don't depend on how emoji
+  // are typed in the source file.
+  const cp = (...points: number[]) => String.fromCodePoint(...points);
+  const SUN = cp(0x2600, 0xfe0f);
+  const MAINLY_CLEAR = cp(0x1f324, 0xfe0f);
+  const PARTLY_CLOUDY = cp(0x26c5);
+  const CLOUD = cp(0x2601, 0xfe0f);
+  const MOON = cp(0x1f319);
+  const FOG = cp(0x1f32b, 0xfe0f);
+  const RAIN = cp(0x1f327, 0xfe0f);
+  const SHOWERS = cp(0x1f326, 0xfe0f);
+  const ICE = cp(0x1f9ca);
+  const SNOW = cp(0x1f328, 0xfe0f);
+  const THUNDER = cp(0x26c8, 0xfe0f);
+  const WIND = cp(0x1f4a8);
+  const UNKNOWN = cp(0x2754);
+
+  // A mild, calm, mostly-dry daytime hour; each test overrides what it needs.
+  const w = (code: number, over: Partial<IconWeather> = {}): IconWeather => ({
+    weather_code: code,
+    precipitation_probability: 10,
+    temperature_c: 15,
+    wind_speed_kmh: 10,
+    is_day: true,
+    ...over,
   });
 
-  it("returns cloud for code 3", () => {
-    expect(weatherEmoji(3)).toBe("\u26C5");
+  describe("by weather code, daytime", () => {
+    it.each([
+      [0, "clear sky", SUN],
+      [1, "mainly clear", MAINLY_CLEAR],
+      [2, "partly cloudy", PARTLY_CLOUDY],
+      [3, "overcast", CLOUD],
+      [45, "fog", FOG],
+      [48, "rime fog", FOG],
+      [51, "light drizzle", RAIN],
+      [53, "moderate drizzle", RAIN],
+      [55, "dense drizzle", RAIN],
+      [56, "light freezing drizzle", ICE],
+      [57, "dense freezing drizzle", ICE],
+      [61, "slight rain", RAIN],
+      [63, "moderate rain", RAIN],
+      [65, "heavy rain", RAIN],
+      [66, "light freezing rain", ICE],
+      [67, "heavy freezing rain", ICE],
+      [71, "slight snow", SNOW],
+      [73, "moderate snow", SNOW],
+      [75, "heavy snow", SNOW],
+      [77, "snow grains", SNOW],
+      [80, "slight rain showers", SHOWERS],
+      [81, "moderate rain showers", RAIN],
+      [82, "violent rain showers", RAIN],
+      [85, "slight snow showers", SNOW],
+      [86, "heavy snow showers", SNOW],
+      [95, "thunderstorm", THUNDER],
+      [96, "thunderstorm with slight hail", THUNDER],
+      [99, "thunderstorm with heavy hail", THUNDER],
+      [999, "unknown code", UNKNOWN],
+    ])("code %i (%s) -> %s", (code, _desc, icon) => {
+      expect(weatherEmoji(w(code))).toBe(icon);
+    });
   });
 
-  it("returns fog for code 45", () => {
-    expect(weatherEmoji(45)).toBe("\uD83C\uDF2B\uFE0F");
+  describe("at night", () => {
+    it.each([
+      [0, MOON],
+      [1, MOON],
+      [2, CLOUD],
+      [3, CLOUD],
+      [45, FOG],
+      [61, RAIN],
+      [71, SNOW],
+      [80, RAIN],
+      [95, THUNDER],
+    ])("code %i -> %s (no sun)", (code, icon) => {
+      expect(weatherEmoji(w(code, { is_day: false }))).toBe(icon);
+    });
+
+    it("treats a missing or null is_day as daytime", () => {
+      expect(weatherEmoji(w(0, { is_day: undefined }))).toBe(SUN);
+      expect(weatherEmoji(w(0, { is_day: null }))).toBe(SUN);
+    });
   });
 
-  it("returns drizzle for code 55", () => {
-    expect(weatherEmoji(55)).toBe("\uD83C\uDF26\uFE0F");
+  describe("likely precipitation", () => {
+    it.each([0, 1, 2, 3])("dry-sky code %i with a 74%% chance shows rain", (code) => {
+      expect(weatherIcon(w(code, { precipitation_probability: 74 }))).toEqual({
+        emoji: RAIN,
+        note: "Rain likely",
+      });
+    });
+
+    it("applies at night too", () => {
+      expect(weatherEmoji(w(0, { is_day: false, precipitation_probability: 74 }))).toBe(RAIN);
+    });
+
+    it("drops the sun from slight showers", () => {
+      expect(weatherIcon(w(80, { precipitation_probability: 74 }))).toEqual({ emoji: RAIN });
+    });
+
+    it("switches at exactly the threshold", () => {
+      expect(weatherEmoji(w(2, { precipitation_probability: LIKELY_PRECIP_PROBABILITY }))).toBe(RAIN);
+      expect(weatherEmoji(w(2, { precipitation_probability: LIKELY_PRECIP_PROBABILITY - 1 }))).toBe(
+        PARTLY_CLOUDY,
+      );
+    });
+
+    it("shows snow at or below the snow temperature", () => {
+      expect(
+        weatherIcon(w(2, { precipitation_probability: 80, temperature_c: SNOW_MAX_TEMP_C })),
+      ).toEqual({ emoji: SNOW, note: "Snow likely" });
+      expect(weatherEmoji(w(3, { precipitation_probability: 80, temperature_c: -6 }))).toBe(SNOW);
+      expect(
+        weatherEmoji(w(3, { precipitation_probability: 80, temperature_c: SNOW_MAX_TEMP_C + 0.1 })),
+      ).toBe(RAIN);
+    });
+
+    it("never overrides codes that already describe the weather", () => {
+      const harsh = { precipitation_probability: 95, temperature_c: -5, wind_speed_kmh: 90 };
+      expect(weatherEmoji(w(45, harsh))).toBe(FOG);
+      expect(weatherEmoji(w(51, harsh))).toBe(RAIN);
+      expect(weatherEmoji(w(66, harsh))).toBe(ICE);
+      expect(weatherEmoji(w(75, harsh))).toBe(SNOW);
+      expect(weatherEmoji(w(95, harsh))).toBe(THUNDER);
+      expect(weatherEmoji(w(999, harsh))).toBe(UNKNOWN);
+    });
   });
 
-  it("returns rain for code 67", () => {
-    expect(weatherEmoji(67)).toBe("\uD83C\uDF27\uFE0F");
+  describe("wind", () => {
+    it("shows wind for a dry sky at the windy threshold", () => {
+      expect(weatherIcon(w(2, { wind_speed_kmh: WINDY_KMH }))).toEqual({ emoji: WIND, note: "Windy" });
+      expect(weatherEmoji(w(0, { is_day: false, wind_speed_kmh: 60 }))).toBe(WIND);
+    });
+
+    it("keeps the sky icon just below the threshold", () => {
+      expect(weatherEmoji(w(2, { wind_speed_kmh: WINDY_KMH - 1 }))).toBe(PARTLY_CLOUDY);
+    });
+
+    it("gives likely precipitation priority over wind", () => {
+      expect(weatherEmoji(w(2, { wind_speed_kmh: 70, precipitation_probability: 74 }))).toBe(RAIN);
+    });
   });
 
-  it("returns snow for code 77", () => {
-    expect(weatherEmoji(77)).toBe("\u2744\uFE0F");
-  });
-
-  it("returns rain shower for code 82", () => {
-    expect(weatherEmoji(82)).toBe("\uD83C\uDF26\uFE0F");
-  });
-
-  it("returns snow storm for code 86", () => {
-    expect(weatherEmoji(86)).toBe("\uD83C\uDF28\uFE0F");
-  });
-
-  it("returns lightning for code 95", () => {
-    expect(weatherEmoji(95)).toBe("\u26A1");
-  });
-
-  it("returns rain-likely for partly cloudy with high precip probability", () => {
-    expect(weatherEmoji(2, 74)).toBe("\uD83C\uDF26\uFE0F");
-  });
-
-  it("returns rain-likely for clear sky with high precip probability", () => {
-    expect(weatherEmoji(0, 80)).toBe("\uD83C\uDF26\uFE0F");
-  });
-
-  it("upgrades at exactly the threshold", () => {
-    expect(weatherEmoji(3, LIKELY_RAIN_PROBABILITY)).toBe("\uD83C\uDF26\uFE0F");
-  });
-
-  it("keeps cloud icon just below the threshold", () => {
-    expect(weatherEmoji(3, LIKELY_RAIN_PROBABILITY - 1)).toBe("\u26C5");
-  });
-
-  it("does not change icons for codes that already describe weather", () => {
-    expect(weatherEmoji(45, 90)).toBe("\uD83C\uDF2B\uFE0F");
-    expect(weatherEmoji(65, 90)).toBe("\uD83C\uDF27\uFE0F");
-    expect(weatherEmoji(75, 90)).toBe("\u2744\uFE0F");
-    expect(weatherEmoji(95, 90)).toBe("\u26A1");
+  it("has no note when the icon matches the weather code", () => {
+    expect(weatherIcon(w(2)).note).toBeUndefined();
+    expect(weatherIcon(w(61, { precipitation_probability: 90 })).note).toBeUndefined();
   });
 });
 

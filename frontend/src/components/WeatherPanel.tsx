@@ -45,7 +45,7 @@ export default function WeatherPanel({ waypoints, useFahrenheit, onSelectWaypoin
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelectWaypoint(idx); } }}
             >
               <span className="panel-emoji">
-                {weatherEmoji(weather.weather_code, weather.precipitation_probability)}
+                {weatherEmoji(weather)}
               </span>
               <div className="panel-info">
                 <span className="panel-time">

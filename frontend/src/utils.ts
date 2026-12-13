@@ -1,3 +1,5 @@
+import type { WeatherData } from "./types";
+
 export function toF(c: number): number {
   return Math.round(c * 9 / 5 + 32);
 }
@@ -6,23 +8,101 @@ export function toMph(kmh: number): number {
   return Math.round(kmh * 0.621371);
 }
 
-// Probability (%) at or above which a clear/cloudy hour gets a rain icon.
-export const LIKELY_RAIN_PROBABILITY = 50;
+// Precipitation chance (%) at or above which a dry-sky icon becomes rain/snow.
+export const LIKELY_PRECIP_PROBABILITY = 50;
+// At or below this air temperature, likely precipitation is shown as snow.
+export const SNOW_MAX_TEMP_C = 1;
+// Wind speed for the windy icon; matches the backend's wind warning advisory.
+export const WINDY_KMH = 50;
 
-// `code` is Open-Meteo's single most-likely outcome; `precipProbability` comes
-// from its ensemble runs. They can disagree (e.g. "partly cloudy" with 74% rain
-// chance), so for codes 0-3 a high probability upgrades the icon to rain-likely.
-export function weatherEmoji(code: number, precipProbability = 0): string {
-  if (code <= 3 && precipProbability >= LIKELY_RAIN_PROBABILITY) return "\uD83C\uDF26\uFE0F";
-  if (code === 0) return "\u2600\uFE0F";
-  if (code <= 3) return "\u26C5";
-  if (code <= 48) return "\uD83C\uDF2B\uFE0F";
-  if (code <= 55) return "\uD83C\uDF26\uFE0F";
-  if (code <= 67) return "\uD83C\uDF27\uFE0F";
-  if (code <= 77) return "\u2744\uFE0F";
-  if (code <= 82) return "\uD83C\uDF26\uFE0F";
-  if (code <= 86) return "\uD83C\uDF28\uFE0F";
-  return "\u26A1";
+export const WEATHER_ICONS = {
+  clear: "☀️",
+  mainlyClear: "🌤️",
+  partlyCloudy: "⛅",
+  cloudy: "☁️",
+  clearNight: "🌙",
+  fog: "🌫️",
+  rain: "🌧️",
+  showers: "🌦️",
+  freezing: "🧊",
+  snow: "🌨️",
+  thunderstorm: "⛈️",
+  windy: "💨",
+  unknown: "❔",
+} as const;
+
+// Icons that say "no precipitation"; these can be overridden by a high
+// precipitation chance or strong wind.
+const DRY_ICONS: ReadonlySet<string> = new Set([
+  WEATHER_ICONS.clear,
+  WEATHER_ICONS.mainlyClear,
+  WEATHER_ICONS.partlyCloudy,
+  WEATHER_ICONS.cloudy,
+  WEATHER_ICONS.clearNight,
+]);
+
+// Icon for a WMO weather code, as returned by Open-Meteo. Emoji has no
+// "moon behind cloud", so partly cloudy at night is shown as cloudy.
+function iconForCode(code: number, isNight: boolean): string {
+  switch (code) {
+    case 0: return isNight ? WEATHER_ICONS.clearNight : WEATHER_ICONS.clear;
+    case 1: return isNight ? WEATHER_ICONS.clearNight : WEATHER_ICONS.mainlyClear;
+    case 2: return isNight ? WEATHER_ICONS.cloudy : WEATHER_ICONS.partlyCloudy;
+    case 3: return WEATHER_ICONS.cloudy;
+    case 45: case 48: return WEATHER_ICONS.fog;
+    case 51: case 53: case 55: return WEATHER_ICONS.rain; // drizzle
+    case 56: case 57: return WEATHER_ICONS.freezing; // freezing drizzle
+    case 61: case 63: case 65: return WEATHER_ICONS.rain;
+    case 66: case 67: return WEATHER_ICONS.freezing; // freezing rain
+    case 71: case 73: case 75: case 77: return WEATHER_ICONS.snow;
+    case 80: return isNight ? WEATHER_ICONS.rain : WEATHER_ICONS.showers;
+    case 81: case 82: return WEATHER_ICONS.rain; // moderate/violent showers
+    case 85: case 86: return WEATHER_ICONS.snow; // snow showers
+    case 95: case 96: case 99: return WEATHER_ICONS.thunderstorm;
+    default: return WEATHER_ICONS.unknown;
+  }
+}
+
+export type IconWeather = Pick<
+  WeatherData,
+  "weather_code" | "precipitation_probability" | "temperature_c" | "wind_speed_kmh" | "is_day"
+>;
+
+export interface WeatherIcon {
+  emoji: string;
+  // Set when the icon says more than the weather code's description,
+  // e.g. "Rain likely" over "Partly cloudy".
+  note?: string;
+}
+
+// `weather_code` is Open-Meteo's single most-likely outcome, while
+// `precipitation_probability` comes from its ensemble runs, so they can
+// disagree (e.g. "partly cloudy" with a 74% chance of rain). A dry-sky code
+// with likely precipitation shows rain or snow (by temperature); otherwise a
+// dry sky with strong wind shows wind.
+export function weatherIcon(w: IconWeather): WeatherIcon {
+  const isNight = w.is_day === false;
+  const icon = iconForCode(w.weather_code, isNight);
+  const precipLikely = w.precipitation_probability >= LIKELY_PRECIP_PROBABILITY;
+
+  if (icon === WEATHER_ICONS.showers && precipLikely) {
+    return { emoji: WEATHER_ICONS.rain };
+  }
+  if (DRY_ICONS.has(icon)) {
+    if (precipLikely) {
+      return w.temperature_c <= SNOW_MAX_TEMP_C
+        ? { emoji: WEATHER_ICONS.snow, note: "Snow likely" }
+        : { emoji: WEATHER_ICONS.rain, note: "Rain likely" };
+    }
+    if (w.wind_speed_kmh >= WINDY_KMH) {
+      return { emoji: WEATHER_ICONS.windy, note: "Windy" };
+    }
+  }
+  return { emoji: icon };
+}
+
+export function weatherEmoji(w: IconWeather): string {
+  return weatherIcon(w).emoji;
 }
 
 export function formatDuration(minutes: number): string {

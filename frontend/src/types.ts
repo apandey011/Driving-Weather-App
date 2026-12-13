@@ -12,6 +12,8 @@ export interface WeatherData {
   weather_description: string;
   wind_speed_kmh: number;
   humidity_percent: number;
+  /** Daylight at this hour; absent in responses cached before it was added. */
+  is_day?: boolean | null;
 }
 
 export interface Waypoint {

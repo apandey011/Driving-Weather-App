@@ -3,6 +3,19 @@ import WeatherCard from "./WeatherCard";
 import { makeWaypoint } from "../test/fixtures";
 
 describe("WeatherCard", () => {
+  it("adds a note when the icon goes beyond the weather description", () => {
+    const wp = makeWaypoint({ weather: { temperature_c: 12, apparent_temperature_c: 10, precipitation_mm: 0, precipitation_probability: 74, weather_code: 2, weather_description: "Partly cloudy", wind_speed_kmh: 10, humidity_percent: 80 } });
+    const { container } = render(<WeatherCard waypoint={wp} useFahrenheit={false} />);
+    expect(container.querySelector(".weather-desc")?.textContent).toBe("Partly cloudy \u00B7 Rain likely");
+    expect(container.querySelector(".weather-emoji")?.textContent).toBe(String.fromCodePoint(0x1f327, 0xfe0f));
+  });
+
+  it("shows only the description when the icon matches it", () => {
+    const wp = makeWaypoint({ weather: { temperature_c: 20, apparent_temperature_c: 18, precipitation_mm: 0, precipitation_probability: 10, weather_code: 2, weather_description: "Partly cloudy", wind_speed_kmh: 10, humidity_percent: 50 } });
+    const { container } = render(<WeatherCard waypoint={wp} useFahrenheit={false} />);
+    expect(container.querySelector(".weather-desc")?.textContent).toBe("Partly cloudy");
+  });
+
   it("shows temperature in Celsius when useFahrenheit is false", () => {
     const wp = makeWaypoint({ weather: { temperature_c: 20, apparent_temperature_c: 18, precipitation_mm: 0, precipitation_probability: 10, weather_code: 0, weather_description: "Clear sky", wind_speed_kmh: 10, humidity_percent: 50 } });
     render(<WeatherCard waypoint={wp} useFahrenheit={false} />);
