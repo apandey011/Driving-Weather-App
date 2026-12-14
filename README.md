@@ -71,7 +71,7 @@ cd claude-test
 Create `backend/.env`:
 ```
 GOOGLE_MAPS_API_KEY=your_google_api_key
-FRONTEND_ORIGIN=http://localhost:5173
+FRONTEND_ORIGINS=http://localhost:5173
 ```
 
 Create `frontend/.env`:
@@ -100,13 +100,14 @@ npm run dev
 | Variable | App | Default | Required | Purpose |
 |---|---|---|---|---|
 | `GOOGLE_MAPS_API_KEY` | Backend | — | Yes | Google Directions + Geocoding API key |
-| `FRONTEND_ORIGIN` | Backend | `http://localhost:5173` | No | CORS origin |
+| `FRONTEND_ORIGINS` | Backend | `http://localhost:5173` | No | Allowed CORS origins, comma-separated |
 | `LOG_FORMAT` | Backend | `plain` | No | `plain` or `json` backend logs |
 | `ROUTE_WEATHER_RATE_LIMIT` | Backend | `30/minute` | No | Per-IP rate limit for `POST /api/route-weather` |
 | `SENTRY_DSN_BACKEND` | Backend | unset | No | Backend Sentry DSN |
 | `SENTRY_ENVIRONMENT` | Backend | `development` | No | Backend Sentry environment tag |
 | `CACHE_BACKEND` | Backend | `memory` | No | `memory` or `redis` |
 | `REDIS_URL` | Backend | unset | Conditionally | Required when `CACHE_BACKEND=redis` |
+| `METRICS_TOKEN` | Backend | unset | No | Enables `GET /metrics` for requests with `Authorization: Bearer <token>`; unset disables it |
 | `VITE_GOOGLE_MAPS_API_KEY` | Frontend | — | Yes | Google Maps JavaScript API key |
 | `VITE_API_BASE` | Frontend | empty | No | Backend origin override |
 | `VITE_SENTRY_DSN` | Frontend | unset | No | Frontend Sentry DSN |
@@ -147,15 +148,19 @@ The project deploys as a single service on Railway using the included `Dockerfil
 {
   "origin": "San Francisco, CA",
   "destination": "Los Angeles, CA",
-  "departure_time": "2026-02-16T10:00:00Z"
+  "departure_local": "2026-02-16T10:00"
 }
 ```
 
-Returns multiple scored routes with per-waypoint weather data, a recommended route index, composite scores, and safety advisories.
+Departure (all optional; omit both to leave now):
+- `departure_local` — wall-clock time at the origin, read in the origin's time zone. This is what the web app sends, so shared links mean the same moment for everyone.
+- `departure_time` — an exact moment with an offset (e.g. `2026-02-16T18:00:00Z`). Used when `departure_local` is absent, or as a fallback if the origin's time zone can't be determined.
+
+Returns multiple scored routes with per-waypoint weather data, the origin's time zone (`origin_timezone`), a recommended route index, composite scores, and safety advisories. Wind advisories carry `wind_speed_kmh` so clients can show it in their own units.
 
 Operational endpoints:
 - `GET /health` — liveness check
-- `GET /metrics` — Prometheus metrics
+- `GET /metrics` — Prometheus metrics; requires `METRICS_TOKEN` (see above)
 
 Every API response includes `X-Request-ID`.
 
@@ -164,6 +169,7 @@ Every API response includes `X-Request-ID`.
 ### `429 Too Many Requests`
 - Response body: `{"detail":"Rate limit exceeded"}`
 - Check backend `ROUTE_WEATHER_RATE_LIMIT` and request burst behavior.
+- Limits are per client IP. Behind a proxy, uvicorn must trust its forwarded headers (`FORWARDED_ALLOW_IPS`, set to `*` in the Dockerfile for Railway) or every visitor shares the proxy's limit.
 - Use `X-Request-ID` in logs to trace retries and user sessions.
 
 ### Trace a failing request
