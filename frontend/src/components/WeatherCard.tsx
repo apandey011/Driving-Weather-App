@@ -4,9 +4,10 @@ import { toF, toMph, weatherIcon, formatTime } from "../utils";
 interface Props {
   waypoint: Waypoint;
   useFahrenheit: boolean;
+  timeZone?: string | null;
 }
 
-export default function WeatherCard({ waypoint, useFahrenheit }: Props) {
+export default function WeatherCard({ waypoint, useFahrenheit, timeZone }: Props) {
   const { weather, minutes_from_start, estimated_time } = waypoint;
 
   if (!weather) return null;
@@ -24,7 +25,7 @@ export default function WeatherCard({ waypoint, useFahrenheit }: Props) {
       <div className="weather-card-header">
         <span className="weather-emoji">{icon.emoji}</span>
         <span className="weather-time">
-          +{minutes_from_start} min ({formatTime(estimated_time)})
+          +{minutes_from_start} min ({formatTime(estimated_time, timeZone)})
         </span>
       </div>
       <div className="weather-temp">{temp}{unit}</div>

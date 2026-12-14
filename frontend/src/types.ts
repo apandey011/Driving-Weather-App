@@ -38,6 +38,8 @@ export interface WeatherAdvisory {
   type: string;
   severity: AdvisorySeverity;
   message: string;
+  /** Set on wind advisories; shown in the user's units. */
+  wind_speed_kmh?: number | null;
 }
 
 export interface RouteScore {
@@ -56,6 +58,8 @@ export interface RouteRecommendation {
 export interface MultiRouteResponse {
   origin_address: string;
   destination_address: string;
+  /** IANA zone of the origin; times are shown in it. Null if unknown. */
+  origin_timezone?: string | null;
   routes: RouteWithWeather[];
   recommendation?: RouteRecommendation;
 }

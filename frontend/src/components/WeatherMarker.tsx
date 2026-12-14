@@ -17,9 +17,10 @@ interface Props {
   onDeselect: () => void;
   scale: number;
   dimmed?: boolean;
+  timeZone?: string | null;
 }
 
-export default memo(function WeatherMarker({ waypoint, useFahrenheit, isSelected, onSelect, onDeselect, scale, dimmed }: Props) {
+export default memo(function WeatherMarker({ waypoint, useFahrenheit, isSelected, onSelect, onDeselect, scale, dimmed, timeZone }: Props) {
   const [markerRef, marker] = useAdvancedMarkerRef();
   const map = useMap();
 
@@ -48,7 +49,7 @@ export default memo(function WeatherMarker({ waypoint, useFahrenheit, isSelected
 
       {isSelected && (
         <InfoWindow anchor={marker} onCloseClick={onDeselect}>
-          <WeatherCard waypoint={waypoint} useFahrenheit={useFahrenheit} />
+          <WeatherCard waypoint={waypoint} useFahrenheit={useFahrenheit} timeZone={timeZone} />
         </InfoWindow>
       )}
     </>

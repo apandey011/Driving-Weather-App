@@ -118,9 +118,29 @@ export function formatDurationCompact(minutes: number): string {
   return `+${h}:${String(m).padStart(2, "0")}`;
 }
 
-export function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+function utcOffsetLabel(date: Date, timeZone?: string): string | undefined {
+  return new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "shortOffset" })
+    .formatToParts(date)
+    .find((part) => part.type === "timeZoneName")?.value;
+}
+
+/**
+ * Clock time for an ISO timestamp. With a time zone (the trip's starting
+ * location), the time is shown there, and the zone is named (e.g. "PST") when
+ * it differs from the viewer's own.
+ */
+export function formatTime(iso: string, timeZone?: string | null): string {
+  const date = new Date(iso);
+  const base: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+  if (!timeZone) return date.toLocaleTimeString([], base);
+  try {
+    const showZone = utcOffsetLabel(date, timeZone) !== utcOffsetLabel(date);
+    return date.toLocaleTimeString([], {
+      ...base,
+      timeZone,
+      ...(showZone ? { timeZoneName: "short" } : {}),
+    });
+  } catch {
+    return date.toLocaleTimeString([], base); // unknown zone name
+  }
 }

@@ -2,25 +2,45 @@ import { MultiRouteResponse } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "";
 
-function normalizeDepartureTime(departureTime?: string): string | null {
-  if (!departureTime) return null;
+interface DepartureFields {
+  departure_time: string | null;
+  departure_local: string | null;
+}
 
-  const value = departureTime.trim();
-  if (!value) return null;
+/**
+ * A departure typed into the form (no time zone) is wall-clock time at the
+ * starting location: sent as departure_local so the server reads it in the
+ * origin's time zone, which makes shared links mean the same moment for
+ * everyone. departure_time carries the browser's reading as a fallback in
+ * case the server can't determine that zone. A value with an explicit offset
+ * is an exact moment and is sent as departure_time only.
+ */
+function departureFields(departureTime?: string): DepartureFields {
+  const value = departureTime?.trim();
+  if (!value) return { departure_time: null, departure_local: null };
 
-  const hasTimezoneInfo = /(Z|[+-]\d{2}:\d{2})$/i.test(value);
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) {
     throw new Error("Invalid departure time format");
   }
 
-  // Already timezone-aware ISO-ish value: keep as-is.
-  if (hasTimezoneInfo) {
-    return value;
+  if (/(Z|[+-]\d{2}:\d{2})$/i.test(value)) {
+    return { departure_time: value, departure_local: null };
   }
+  return { departure_time: parsed.toISOString(), departure_local: value };
+}
 
-  // Naive datetime-local value: interpret as local time and convert to UTC.
-  return parsed.toISOString();
+// FastAPI errors have `detail` as a string, or (for validation errors, 422)
+// a list of {msg, loc, ...} objects.
+function errorMessage(detail: unknown): string | null {
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((d) => (d && typeof d === "object" && "msg" in d ? String(d.msg) : null))
+      .filter((m): m is string => !!m);
+    if (messages.length) return `Invalid request: ${messages.join("; ")}`;
+  }
+  return null;
 }
 
 export async function fetchRouteWeather(
@@ -38,7 +58,7 @@ export async function fetchRouteWeather(
       body: JSON.stringify({
         origin,
         destination,
-        departure_time: normalizeDepartureTime(departureTime),
+        ...departureFields(departureTime),
       }),
       signal: controller.signal,
     });
@@ -47,7 +67,7 @@ export async function fetchRouteWeather(
       let message = "Failed to fetch route weather";
       try {
         const error = await response.json();
-        message = error.detail || message;
+        message = errorMessage(error?.detail) ?? message;
       } catch {
         // response body wasn't JSON
       }

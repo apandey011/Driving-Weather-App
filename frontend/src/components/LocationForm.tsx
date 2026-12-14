@@ -48,7 +48,9 @@ export default forwardRef<LocationFormHandle, Props>(
   const destinationRef = useRef<HTMLInputElement>(null);
   const originQueryRef = useRef<string>("");
   const destinationQueryRef = useRef<string>("");
-  const [departureTime, setDepartureTime] = useState(getLocalDateTimeString());
+  // Wall-clock time at the starting location; "" means leave now (resolved
+  // by the server when the request is made, so it never goes stale).
+  const [departureTime, setDepartureTime] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const recentOrigins = useMemo(() => {
@@ -145,14 +147,28 @@ export default forwardRef<LocationFormHandle, Props>(
           recentLocations={recentDestinations}
           required
         />
-        <input
-          type="datetime-local"
-          value={departureTime}
-          min={getStartOfTodayString()}
-          max={getMaxDateTimeString()}
-          onChange={(e) => setDepartureTime(e.target.value)}
-          title="Departure time (optional, defaults to now)"
-        />
+        <div className={`departure-field${departureTime ? "" : " departure-field-now"}`}>
+          <input
+            type="datetime-local"
+            value={departureTime}
+            min={getStartOfTodayString()}
+            max={getMaxDateTimeString()}
+            onChange={(e) => setDepartureTime(e.target.value)}
+            aria-label="Departure time at the starting location (empty to leave now)"
+            title="Departure time at the starting location. Leave empty to leave now."
+          />
+          {departureTime ? (
+            <button
+              type="button"
+              className="departure-now-button"
+              onClick={() => setDepartureTime("")}
+            >
+              Leave now
+            </button>
+          ) : (
+            <span className="departure-now-label" aria-hidden="true">Leave now</span>
+          )}
+        </div>
       </div>
       <button type="submit" disabled={loading}>
         {loading ? "Loading..." : "Get Route Weather"}

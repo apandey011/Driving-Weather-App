@@ -52,27 +52,28 @@ afterEach(() => {
   cleanup();
 });
 
-// Global mock for Google Maps API objects used across many components
+// Global mock for Google Maps API objects used across many components.
+// Implementations are regular functions so they can be called with `new`
+// (Vitest 4 mocks with arrow-function implementations aren't constructible).
 const mockGoogle = {
   maps: {
     places: {
-      Autocomplete: vi.fn().mockImplementation(() => ({
-        addListener: vi.fn(),
-        getPlace: vi.fn(),
-      })),
+      Autocomplete: vi.fn(function () {
+        return { addListener: vi.fn(), getPlace: vi.fn() };
+      }),
     },
-    Geocoder: vi.fn().mockImplementation(() => ({
-      geocode: vi.fn(),
-    })),
-    LatLng: vi.fn().mockImplementation((lat: number, lng: number) => ({ lat, lng })),
-    LatLngBounds: vi.fn().mockImplementation(() => ({
-      extend: vi.fn(),
-    })),
-    Polyline: vi.fn().mockImplementation(() => ({
-      setMap: vi.fn(),
-      addListener: vi.fn(),
-      setOptions: vi.fn(),
-    })),
+    Geocoder: vi.fn(function () {
+      return { geocode: vi.fn() };
+    }),
+    LatLng: vi.fn(function (lat: number, lng: number) {
+      return { lat, lng };
+    }),
+    LatLngBounds: vi.fn(function () {
+      return { extend: vi.fn() };
+    }),
+    Polyline: vi.fn(function () {
+      return { setMap: vi.fn(), addListener: vi.fn(), setOptions: vi.fn() };
+    }),
   },
 };
 

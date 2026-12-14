@@ -41,4 +41,18 @@ describe("WeatherAdvisories", () => {
     expect(icons[0].textContent).toBe("\u26A0");
     expect(icons[1].textContent).toBe("\u26A0\uFE0F");
   });
+
+  it("shows wind advisory speed in the selected units", () => {
+    const advisory = makeAdvisory({
+      type: "high_wind",
+      severity: "warning",
+      message: "Strong winds near Barstow, CA",
+      wind_speed_kmh: 62,
+    });
+    const { rerender } = render(<WeatherAdvisories advisories={[advisory]} useFahrenheit={true} />);
+    expect(screen.getByText("Strong winds near Barstow, CA (39 mph)")).toBeInTheDocument();
+
+    rerender(<WeatherAdvisories advisories={[advisory]} useFahrenheit={false} />);
+    expect(screen.getByText("Strong winds near Barstow, CA (62 km/h)")).toBeInTheDocument();
+  });
 });

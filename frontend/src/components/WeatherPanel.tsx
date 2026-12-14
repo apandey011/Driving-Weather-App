@@ -8,9 +8,11 @@ interface Props {
   onSelectWaypoint: (idx: number) => void;
   onClose: () => void;
   advisories?: WeatherAdvisory[];
+  /** Time zone for clock times (the trip's starting location). */
+  timeZone?: string | null;
 }
 
-export default function WeatherPanel({ waypoints, useFahrenheit, onSelectWaypoint, onClose, advisories }: Props) {
+export default function WeatherPanel({ waypoints, useFahrenheit, onSelectWaypoint, onClose, advisories, timeZone }: Props) {
   return (
     <div className="weather-panel" role="region" aria-label="Weather details">
       <div className="panel-header">
@@ -18,7 +20,7 @@ export default function WeatherPanel({ waypoints, useFahrenheit, onSelectWaypoin
         <button className="panel-close" onClick={onClose} aria-label="Close">&times;</button>
       </div>
       {advisories && advisories.length > 0 && (
-        <WeatherAdvisories advisories={advisories} />
+        <WeatherAdvisories advisories={advisories} useFahrenheit={useFahrenheit} />
       )}
       <div className="panel-list">
         {waypoints.map((wp, idx) => {
@@ -55,7 +57,7 @@ export default function WeatherPanel({ waypoints, useFahrenheit, onSelectWaypoin
                       ? "Arrive"
                       : formatDurationCompact(wp.minutes_from_start)}
                 </span>
-                <span className="panel-clock">{formatTime(wp.estimated_time)}</span>
+                <span className="panel-clock">{formatTime(wp.estimated_time, timeZone)}</span>
               </div>
               <span className="panel-temp">
                 {temp}{unit}

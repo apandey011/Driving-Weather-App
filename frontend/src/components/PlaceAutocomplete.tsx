@@ -27,6 +27,7 @@ const PlaceAutocomplete = forwardRef<HTMLInputElement, Props>(
     const places = useMapsLibrary("places");
     const [showDropdown, setShowDropdown] = useState(false);
     const [geoLoading, setGeoLoading] = useState(false);
+    const [geoError, setGeoError] = useState<string | null>(null);
 
     const hasDropdownItems = !!onCurrentLocation || recentLocations.length > 0;
 
@@ -69,6 +70,7 @@ const PlaceAutocomplete = forwardRef<HTMLInputElement, Props>(
     }
 
     function handleInput() {
+      setGeoError(null);
       onManualEditRef.current?.();
       if (inputRef.current?.value) {
         setShowDropdown(false);
@@ -78,7 +80,13 @@ const PlaceAutocomplete = forwardRef<HTMLInputElement, Props>(
     }
 
     function handleUseLocation() {
-      if (!navigator.geolocation || !onCurrentLocation) return;
+      if (!onCurrentLocation) return;
+      if (!navigator.geolocation) {
+        setGeoError("Location isn't available in this browser. Type an address instead.");
+        setShowDropdown(false);
+        return;
+      }
+      setGeoError(null);
       setGeoLoading(true);
       navigator.geolocation.getCurrentPosition(
         (position) => {
@@ -100,9 +108,14 @@ const PlaceAutocomplete = forwardRef<HTMLInputElement, Props>(
             },
           );
         },
-        () => {
+        (error) => {
           setGeoLoading(false);
           setShowDropdown(false);
+          setGeoError(
+            error.code === error.PERMISSION_DENIED
+              ? "Location access is blocked. Allow it in your browser settings, or type an address."
+              : "Couldn't get your location. Try again or type an address.",
+          );
         },
         { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
       );
@@ -156,6 +169,9 @@ const PlaceAutocomplete = forwardRef<HTMLInputElement, Props>(
               </button>
             ))}
           </div>
+        )}
+        {geoError && (
+          <div className="geo-error" role="alert">{geoError}</div>
         )}
       </div>
     );

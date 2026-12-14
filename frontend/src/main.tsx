@@ -13,8 +13,9 @@ if (Capacitor.isNativePlatform()) {
 
 const sentryDsn = import.meta.env.VITE_SENTRY_DSN;
 if (sentryDsn) {
-  const sentryModuleName = "@sentry/react";
-  void import(sentryModuleName)
+  // A literal specifier so Vite bundles the SDK as a lazy chunk; a variable
+  // specifier is left as a bare "@sentry/react" import browsers can't load.
+  void import("@sentry/react")
     .then((Sentry) => {
       Sentry.init({
         dsn: sentryDsn,

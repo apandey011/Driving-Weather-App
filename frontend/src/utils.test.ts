@@ -228,4 +228,26 @@ describe("formatTime", () => {
     expect(typeof result).toBe("string");
     expect(result.length).toBeGreaterThan(0);
   });
+
+describe("formatTime with a time zone", () => {
+  const iso = "2026-02-16T18:00:00Z";
+
+  it("shows the time in the given zone", () => {
+    expect(formatTime(iso, "America/Los_Angeles")).toMatch(/10:00/);
+  });
+
+  it("adds the zone name when it differs from the viewer's", () => {
+    // Tokyo (UTC+9, no DST) differs from any US/UTC test environment.
+    expect(formatTime(iso, "Asia/Tokyo")).toMatch(/03:00.*(GMT\+9|JST)/);
+  });
+
+  it("matches the plain format in the viewer's own zone", () => {
+    const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(formatTime(iso, own)).toBe(formatTime(iso));
+  });
+
+  it("falls back to the viewer's zone for an unknown zone name", () => {
+    expect(formatTime(iso, "Not/AZone")).toBe(formatTime(iso));
+  });
+});
 });

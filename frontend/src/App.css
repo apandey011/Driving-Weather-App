@@ -113,8 +113,51 @@ body {
   border-color: #ddd;
 }
 
-.form-fields input[type="datetime-local"] {
+/* Departure time: empty means "leave now" */
+.departure-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex: 0.8;
+  min-width: 0;
+}
+
+.departure-field input[type="datetime-local"] {
+  flex: 1;
+}
+
+.departure-field-now input[type="datetime-local"]:not(:focus) {
+  color: transparent;
+}
+
+.departure-now-label {
+  position: absolute;
+  left: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.9rem;
+  color: #555;
+  pointer-events: none;
+}
+
+.departure-field-now:focus-within .departure-now-label {
+  display: none;
+}
+
+.departure-now-button {
+  flex-shrink: 0;
+  padding: 4px 6px;
+  border: none;
+  background: none;
+  color: #1a73e8;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.departure-now-button:hover {
+  text-decoration: underline;
 }
 
 .location-form > button {
@@ -148,6 +191,15 @@ body {
   background: #fce8e6;
   border-radius: 6px;
   margin-top: 4px;
+}
+
+.geo-error {
+  margin-top: 4px;
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  color: #c5221f;
+  background: #fce8e6;
+  border-radius: 6px;
 }
 
 /* Place autocomplete with current location dropdown */
@@ -712,7 +764,7 @@ body {
     min-width: unset;
   }
 
-  .form-fields input[type="datetime-local"] {
+  .departure-field {
     flex: 1;
   }
 

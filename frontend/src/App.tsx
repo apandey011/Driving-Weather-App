@@ -207,6 +207,7 @@ export default function App() {
               selectedWaypointIdx={selectedWaypointIdx}
               onSelectWaypoint={setSelectedWaypointIdx}
               onDeselectWaypoint={handleDeselectWaypoint}
+              timeZone={routeData?.origin_timezone}
             />
           )}
         </div>
@@ -216,6 +217,7 @@ export default function App() {
             useFahrenheit={useFahrenheit}
             onSelectWaypoint={setSelectedWaypointIdx}
             onClose={handleClosePanel}
+            timeZone={routeData?.origin_timezone}
             advisories={
               routeData?.recommendation && selectedRouteIndex !== null
                 ? routeData.recommendation.advisories[selectedRouteIndex] ?? []

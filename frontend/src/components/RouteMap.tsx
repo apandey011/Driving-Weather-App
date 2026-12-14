@@ -78,6 +78,7 @@ interface Props {
   selectedWaypointIdx: number | null;
   onSelectWaypoint: (idx: number) => void;
   onDeselectWaypoint: () => void;
+  timeZone?: string | null;
 }
 
 function RoutesOverlay({
@@ -89,6 +90,7 @@ function RoutesOverlay({
   selectedWaypointIdx,
   onSelectWaypoint,
   onDeselectWaypoint,
+  timeZone,
 }: {
   routeData: MultiRouteResponse;
   selectedRouteIndex: number | null;
@@ -98,6 +100,7 @@ function RoutesOverlay({
   selectedWaypointIdx: number | null;
   onSelectWaypoint: (idx: number) => void;
   onDeselectWaypoint: () => void;
+  timeZone?: string | null;
 }) {
   const map = useMap();
   const polylinesRef = useRef<google.maps.Polyline[]>([]);
@@ -127,8 +130,6 @@ function RoutesOverlay({
     // Clear old polylines
     polylinesRef.current.forEach((p) => p.setMap(null));
     polylinesRef.current = [];
-
-    const bounds = new google.maps.LatLngBounds();
 
     // Draw unselected routes first (lower z-index), then selected on top
     const sortedRoutes = [...routeData.routes].sort((a, b) => {
@@ -170,16 +171,26 @@ function RoutesOverlay({
         }
       });
 
-      path.forEach((p) => bounds.extend(p));
       polylinesRef.current.push(polyline);
     });
-
-    map.fitBounds(bounds, 50);
 
     return () => {
       polylinesRef.current.forEach((p) => p.setMap(null));
     };
   }, [map, routeData, selectedRouteIndex, onRouteSelect]);
+
+  // Frame all routes when new results arrive, but not when the selection
+  // changes, so selecting a route keeps the user's zoom and position.
+  useEffect(() => {
+    if (!map) return;
+    const bounds = new google.maps.LatLngBounds();
+    for (const route of routeData.routes) {
+      for (const [lat, lng] of decode(route.overview_polyline)) {
+        bounds.extend({ lat, lng });
+      }
+    }
+    map.fitBounds(bounds, 50);
+  }, [map, routeData]);
 
   // Compute label positions where each route diverges most from the others
   const routeLabelPositions = useMemo(() => {
@@ -237,6 +248,9 @@ function RoutesOverlay({
     });
     for (const route of selectedFirst) {
       for (let i = 0; i < route.waypoints.length; i++) {
+        // Waypoints without weather get no marker, so they mustn't hide
+        // nearby markers that do have weather.
+        if (!route.waypoints[i].weather) continue;
         entries.push({ waypoint: route.waypoints[i], routeIndex: route.route_index, wpIndex: i });
       }
     }
@@ -299,6 +313,7 @@ function RoutesOverlay({
               onDeselect={onDeselectWaypoint}
               scale={dimmed ? markerScale * 0.6 : markerScale}
               dimmed={dimmed}
+              timeZone={timeZone}
             />
           );
         });
@@ -316,6 +331,7 @@ export default function RouteMap({
   selectedWaypointIdx,
   onSelectWaypoint,
   onDeselectWaypoint,
+  timeZone,
 }: Props) {
   return (
     <Map
@@ -334,6 +350,7 @@ export default function RouteMap({
           selectedWaypointIdx={selectedWaypointIdx}
           onSelectWaypoint={onSelectWaypoint}
           onDeselectWaypoint={onDeselectWaypoint}
+          timeZone={timeZone}
         />
       )}
     </Map>

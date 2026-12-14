@@ -126,4 +126,36 @@ describe("LocationForm", () => {
       expect(screen.queryByText("Please enter both origin and destination.")).not.toBeInTheDocument();
     });
   });
+
+  it("leaves now by default: no departure time is sent", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<LocationForm onSubmit={onSubmit} loading={false} />);
+
+    expect(document.querySelector('input[type="datetime-local"]')).toHaveValue("");
+    await user.type(screen.getByTestId("Starting location"), "San Francisco");
+    await user.type(screen.getByTestId("Destination"), "Los Angeles");
+    await user.click(screen.getByRole("button", { name: /get route weather/i }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][2]).toBeUndefined();
+  });
+
+  it("sends a chosen departure time, and 'Leave now' clears it", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<LocationForm onSubmit={onSubmit} loading={false} />);
+    const datetime = document.querySelector('input[type="datetime-local"]') as HTMLInputElement;
+
+    fireEvent.change(datetime, { target: { value: "2030-01-01T09:30" } });
+    await user.type(screen.getByTestId("Starting location"), "San Francisco");
+    await user.type(screen.getByTestId("Destination"), "Los Angeles");
+    fireEvent.submit(datetime.closest("form")!);
+    expect(onSubmit.mock.calls[0][2]).toBe("2030-01-01T09:30");
+
+    await user.click(screen.getByRole("button", { name: "Leave now" }));
+    expect(datetime).toHaveValue("");
+    fireEvent.submit(datetime.closest("form")!);
+    expect(onSubmit.mock.calls[1][2]).toBeUndefined();
+  });
 });

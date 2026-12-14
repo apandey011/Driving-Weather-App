@@ -29,9 +29,10 @@ describe("fetchRouteWeather", () => {
 
     const body = JSON.parse(mockFetch.mock.calls[0][1].body);
     expect(body.departure_time).toBe("2026-02-16T10:00:00Z");
+    expect(body.departure_local).toBeNull();
   });
 
-  it("converts naive departure_time to timezone-aware ISO string", async () => {
+  it("sends a naive departure as origin-local time, with the browser reading as fallback", async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
       json: () => Promise.resolve(makeRouteData()),
@@ -42,6 +43,7 @@ describe("fetchRouteWeather", () => {
     await fetchRouteWeather("SF", "LA", naive);
 
     const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.departure_local).toBe(naive);
     expect(body.departure_time).toBe(new Date(naive).toISOString());
   });
 
@@ -56,6 +58,7 @@ describe("fetchRouteWeather", () => {
 
     const body = JSON.parse(mockFetch.mock.calls[0][1].body);
     expect(body.departure_time).toBeNull();
+    expect(body.departure_local).toBeNull();
   });
 
   it("throws on invalid departure_time format before fetch", async () => {
@@ -77,6 +80,24 @@ describe("fetchRouteWeather", () => {
     vi.stubGlobal("fetch", mockFetch);
 
     await expect(fetchRouteWeather("", "LA")).rejects.toThrow("Invalid origin address");
+  });
+
+  it("turns a validation error list into readable text", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: () =>
+        Promise.resolve({
+          detail: [
+            { type: "string_too_long", loc: ["body", "origin"], msg: "String should have at most 500 characters" },
+          ],
+        }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    await expect(fetchRouteWeather("SF", "LA")).rejects.toThrow(
+      "Invalid request: String should have at most 500 characters",
+    );
   });
 
   it("throws generic message on HTTP error with non-JSON body", async () => {
