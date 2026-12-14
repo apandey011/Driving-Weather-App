@@ -375,3 +375,63 @@ class TestGetTimezone:
     async def test_failure_returns_none(self):
         respx.get(OPEN_METEO_URL).mock(return_value=httpx.Response(400, json={"error": True}))
         assert await get_timezone(40.71, -74.0) is None
+
+
+class TestDaylight:
+    """Day/night comes from the exact sunrise/sunset when Open-Meteo gives them.
+    San Francisco, 14 Dec: sunrise 15:17Z, sunset 00:51Z (the next UTC day)."""
+
+    DAILY = {
+        "time": ["2026-02-16", "2026-02-17"],
+        "sunrise": ["2026-02-16T15:17", "2026-02-17T15:17"],
+        "sunset": ["2026-02-17T00:51", "2026-02-18T00:51"],
+    }
+
+    async def _is_day_at(self, hour, minute, daily, hourly_is_day=1):
+        data = _hourly_response(hour_count=48, is_day=hourly_is_day)
+        if daily is not None:
+            data["daily"] = daily
+        respx.get(OPEN_METEO_URL).mock(return_value=httpx.Response(200, json=data))
+        wp = _wp_at(hour, minute)
+        await get_weather_for_waypoints([wp])
+        return wp.weather.is_day
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_requests_sunrise_and_sunset(self):
+        route = respx.get(OPEN_METEO_URL).mock(
+            return_value=httpx.Response(200, json=_hourly_response(hour_count=48))
+        )
+        await get_weather_for_waypoints([_wp_at(12, 0)])
+        assert "daily=sunrise%2Csunset" in str(route.calls[0].request.url)
+
+    @pytest.mark.asyncio
+    @respx.mock
+    @pytest.mark.parametrize(
+        "hour, minute, expected",
+        [
+            (0, 44, True),    # 4:44 PM PST, sunset (estimated from the next day's) at 00:51
+            (0, 55, False),   # just after sunset
+            (15, 10, False),  # just before sunrise
+            (15, 20, True),   # just after sunrise
+            (20, 0, True),    # midday
+        ],
+    )
+    async def test_exact_sunrise_and_sunset(self, hour, minute, expected):
+        # hourly is_day deliberately disagrees, to show it isn't used
+        assert await self._is_day_at(hour, minute, self.DAILY, hourly_is_day=int(not expected)) is expected
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_polar_night_falls_back_to_hourly_flag(self):
+        polar = {
+            "time": ["2026-02-16", "2026-02-17"],
+            "sunrise": ["2026-02-16T00:00", "2026-02-17T00:00"],
+            "sunset": ["2026-02-16T00:00", "2026-02-17T00:00"],
+        }
+        assert await self._is_day_at(12, 0, polar, hourly_is_day=0) is False
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_missing_daily_falls_back_to_hourly_flag(self):
+        assert await self._is_day_at(12, 0, None, hourly_is_day=1) is True

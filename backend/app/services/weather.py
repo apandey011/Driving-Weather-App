@@ -74,6 +74,28 @@ def _as_utc(t: datetime) -> datetime:
     return t.astimezone(timezone.utc)
 
 
+def _is_daylight(utc_time: datetime, daily: dict | None, fallback: bool | None) -> bool | None:
+    """Whether the sun is up at utc_time, from Open-Meteo's daily sunrise and
+    sunset (GMT). Each GMT day lists its sunrise and the sunset after it; the
+    events before the first day are estimated as the same events 24 hours
+    earlier (they shift by a minute or two a day). Falls back to the hourly
+    is_day value when there are no usable events (e.g. polar day or night,
+    reported as sunrise == sunset)."""
+    try:
+        sunrises = [datetime.fromisoformat(t).replace(tzinfo=timezone.utc) for t in daily["sunrise"]]
+        sunsets = [datetime.fromisoformat(t).replace(tzinfo=timezone.utc) for t in daily["sunset"]]
+    except (KeyError, TypeError, ValueError):
+        return fallback
+    if not sunrises or any(rise == sets for rise, sets in zip(sunrises, sunsets)):
+        return fallback
+    events = [(t, True) for t in sunrises] + [(t, False) for t in sunsets]
+    events += [(t - timedelta(days=1), up) for t, up in events]
+    past = [event for event in events if event[0] <= utc_time]
+    if not past:
+        return fallback
+    return max(past)[1]
+
+
 def _hour_slots(utc_time: datetime) -> tuple[int, int]:
     """Indexes into an hourly array that starts at 00:00 UTC of utc_time's date.
 
@@ -110,6 +132,7 @@ async def _fetch_weather_for_point(
                 "latitude": round(lat, 4),
                 "longitude": round(lng, 4),
                 "hourly": ",".join(HOURLY_PARAMS),
+                "daily": "sunrise,sunset",
                 "start_date": date_str,
                 "end_date": end_date_str,
                 "timezone": "GMT",
@@ -138,11 +161,12 @@ async def _fetch_weather_for_point(
         weather_code = nearest_code
 
     is_day_values = hourly.get("is_day")
-    is_day = (
+    hourly_is_day = (
         bool(is_day_values[nearest])
         if is_day_values and is_day_values[nearest] is not None
         else None
     )
+    is_day = _is_daylight(utc_time, data.get("daily"), hourly_is_day)
 
     return WeatherData(
         temperature_c=hourly["temperature_2m"][nearest],
