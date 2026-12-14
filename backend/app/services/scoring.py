@@ -60,6 +60,8 @@ WMO_SEVERITY: dict[int, float] = {
     99: 1.0,
 }
 
+SNOW_CODES = frozenset({71, 73, 75, 77, 85, 86})
+
 # ---------------------------------------------------------------------------
 # Load the pre-trained model once at import time
 # ---------------------------------------------------------------------------
@@ -80,12 +82,17 @@ def _weather_list(waypoints: list[Waypoint]) -> list[WeatherData]:
     return [wp.weather for wp in waypoints if wp.weather is not None]
 
 
+def _has_weather(route: RouteWithWeather) -> bool:
+    return any(wp.weather is not None for wp in route.waypoints)
+
+
 def extract_features(route: RouteWithWeather, min_duration: int) -> list[float]:
     """Extract the 9-element feature vector expected by the ML model."""
     weathers = _weather_list(route.waypoints)
 
     if not weathers:
-        # No weather data — assume neutral conditions
+        # No weather data. score_routes replaces these zeros (which would read
+        # as perfect weather) with the other routes' average.
         return [
             route.total_duration_minutes / max(min_duration, 1),
             0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
@@ -157,40 +164,13 @@ async def _reverse_geocode_batch(
         lat, lng = unique[key]
         fallback = _format_coords(lat, lng)
 
-        if isinstance(resp, Exception):
+        if isinstance(resp, Exception) or resp.status_code != 200:
             results[key] = fallback
             continue
-        data = resp.json()
-        if data.get("status") == "OK" and data.get("results"):
-            components = data["results"][0].get("address_components", [])
-            town = ""
-            county = ""
-            feature = ""
-            state = ""
-            for comp in components:
-                types = comp.get("types", [])
-                if "locality" in types:
-                    town = comp["long_name"]
-                elif "administrative_area_level_3" in types and not town:
-                    town = comp["long_name"]
-                elif "administrative_area_level_2" in types:
-                    county = comp["long_name"]
-                elif "natural_feature" in types:
-                    feature = comp["long_name"]
-                elif "administrative_area_level_1" in types:
-                    state = comp.get("short_name", comp["long_name"])
-            name = town or county or feature
-            if name and state:
-                results[key] = f"{name}, {state}"
-            elif name:
-                results[key] = name
-            elif state:
-                results[key] = state
-            else:
-                results[key] = data["results"][0].get(
-                    "formatted_address", fallback
-                )
-        else:
+        try:
+            results[key] = _place_name(resp.json(), fallback)
+        except Exception:
+            logger.warning("Unreadable geocoding response for %s", key)
             results[key] = fallback
 
     # Map original coords to results via their rounded key
@@ -200,6 +180,29 @@ async def _reverse_geocode_batch(
         full_results[(lat, lng)] = results.get(key, _format_coords(lat, lng))
 
     return full_results
+
+
+def _place_name(data: dict, fallback: str) -> str:
+    """'Town, State' from a Geocoding API response, or fallback."""
+    if data.get("status") != "OK" or not data.get("results"):
+        return fallback
+    town = county = feature = state = ""
+    for comp in data["results"][0].get("address_components", []):
+        types = comp.get("types", [])
+        if "locality" in types:
+            town = comp["long_name"]
+        elif "administrative_area_level_3" in types and not town:
+            town = comp["long_name"]
+        elif "administrative_area_level_2" in types:
+            county = comp["long_name"]
+        elif "natural_feature" in types:
+            feature = comp["long_name"]
+        elif "administrative_area_level_1" in types:
+            state = comp.get("short_name", comp["long_name"])
+    name = town or county or feature
+    if name and state:
+        return f"{name}, {state}"
+    return name or state or data["results"][0].get("formatted_address", fallback)
 
 
 # ---------------------------------------------------------------------------
@@ -216,15 +219,19 @@ def _check_advisory_conditions(
 
     triggered: list[tuple[str, str, str]] = []
 
+    # Open-Meteo's precipitation includes snow (as water), so amounts only
+    # indicate rain when the weather code isn't snow.
+    rain_mm = 0.0 if w.weather_code in SNOW_CODES else w.precipitation_mm
+
     checks: list[tuple[str, str, bool, str]] = [
         (
             "heavy_rain", "danger",
-            w.weather_code in (65, 82) or w.precipitation_mm >= 7.5,
+            w.weather_code in (65, 82) or rain_mm >= 7.5,
             "Heavy rain expected near {loc}",
         ),
         (
             "moderate_rain", "warning",
-            w.weather_code in (63, 81) or (4.0 <= w.precipitation_mm < 7.5),
+            w.weather_code in (63, 81) or (4.0 <= rain_mm < 7.5),
             "Moderate rain expected near {loc}",
         ),
         (
@@ -245,12 +252,12 @@ def _check_advisory_conditions(
         (
             "high_wind", "danger",
             w.wind_speed_kmh >= 75,
-            f"Dangerous winds ({round(w.wind_speed_kmh)} km/h) near {{loc}}",
+            "Dangerous winds near {loc}",
         ),
         (
             "high_wind", "warning",
             50 <= w.wind_speed_kmh < 75,
-            f"Strong winds ({round(w.wind_speed_kmh)} km/h) near {{loc}}",
+            "Strong winds near {loc}",
         ),
         (
             "thunderstorm", "danger",
@@ -280,32 +287,43 @@ async def _collect_advisories(waypoints: list[Waypoint]) -> list[WeatherAdvisory
     """Generate weather advisories with location names for a route's waypoints."""
     # First pass: find which waypoints trigger advisories (dedup by type+severity)
     seen: set[tuple[str, str]] = set()
-    pending: list[tuple[str, str, str, float, float]] = []  # type, severity, template, lat, lng
+    pending: list[tuple[str, str, str, Waypoint]] = []  # type, severity, template, waypoint
 
     for wp in waypoints:
         triggered = _check_advisory_conditions(wp)
         for adv_type, severity, template in triggered:
             if (adv_type, severity) not in seen:
                 seen.add((adv_type, severity))
-                pending.append((
-                    adv_type, severity, template,
-                    wp.location.lat, wp.location.lng,
-                ))
+                pending.append((adv_type, severity, template, wp))
 
     if not pending:
         return []
 
-    # Batch reverse-geocode all advisory locations
-    coords = [(lat, lng) for _, _, _, lat, lng in pending]
-    location_names = await _reverse_geocode_batch(coords)
+    # Batch reverse-geocode all advisory locations. Place names are cosmetic:
+    # if the lookup fails, advisories still go out with coordinates.
+    coords = [(wp.location.lat, wp.location.lng) for _, _, _, wp in pending]
+    try:
+        location_names = await _reverse_geocode_batch(coords)
+    except Exception as exc:
+        logger.warning("Reverse geocoding failed: %s", exc)
+        location_names = {}
 
     # Build advisories with resolved location names
     advisories: list[WeatherAdvisory] = []
-    for adv_type, severity, template, lat, lng in pending:
-        loc_name = location_names.get((lat, lng), "unknown location")
-        message = template.format(loc=loc_name)
+    for adv_type, severity, template, wp in pending:
+        lat, lng = wp.location.lat, wp.location.lng
+        loc_name = location_names.get((lat, lng)) or _format_coords(lat, lng)
         advisories.append(
-            WeatherAdvisory(type=adv_type, severity=severity, message=message)
+            WeatherAdvisory(
+                type=adv_type,
+                severity=severity,
+                message=template.format(loc=loc_name),
+                wind_speed_kmh=(
+                    round(wp.weather.wind_speed_kmh, 1)
+                    if adv_type == "high_wind" and wp.weather
+                    else None
+                ),
+            )
         )
 
     advisories.sort(key=lambda a: (0 if a.severity == "danger" else 1, a.type))
@@ -321,6 +339,7 @@ def _generate_reason(
     duration_score: float,
     weather_score: float,
     min_duration: int,
+    has_weather: bool = True,
 ) -> str:
     parts: list[str] = []
 
@@ -330,7 +349,9 @@ def _generate_reason(
         extra = route.total_duration_minutes - min_duration
         parts.append(f"{extra} min longer than fastest")
 
-    if weather_score >= 80:
+    if not has_weather:
+        parts.append("weather data unavailable")
+    elif weather_score >= 80:
         parts.append("mostly clear weather")
     elif weather_score >= 60:
         parts.append("fair weather conditions")
@@ -355,8 +376,17 @@ async def score_routes(routes: list[RouteWithWeather]) -> RouteRecommendation:
 
     # Extract features and predict
     feature_matrix = np.array(
-        [extract_features(r, min_duration) for r in routes]
+        [extract_features(r, min_duration) for r in routes], dtype=float
     )
+    # A route with no weather data would otherwise look perfectly clear and
+    # could be recommended over routes with real (bad) weather. Assume it has
+    # the average weather of the routes we do have data for.
+    has_weather = [_has_weather(r) for r in routes]
+    if any(has_weather) and not all(has_weather):
+        known_mean = feature_matrix[has_weather, 1:].mean(axis=0)
+        for idx, known in enumerate(has_weather):
+            if not known:
+                feature_matrix[idx, 1:] = known_mean
     predicted_scores = _model.predict(feature_matrix)
     predicted_scores = np.clip(predicted_scores, 0, 100)
 
@@ -381,7 +411,7 @@ async def score_routes(routes: list[RouteWithWeather]) -> RouteRecommendation:
         d_score = round(float(1.0 / max(features[0], 0.01) * 100), 1)
         w_score = round(float((1.0 - features[1]) * 100), 1)
 
-        reason = _generate_reason(route, d_score, w_score, min_duration)
+        reason = _generate_reason(route, d_score, w_score, min_duration, has_weather[idx])
 
         scores.append(
             RouteScore(

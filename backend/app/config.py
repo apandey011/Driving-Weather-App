@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     sentry_release: str | None = None
     cache_backend: Literal["memory", "redis"] = "memory"
     redis_url: str | None = None
+    # /metrics is only served to requests with "Authorization: Bearer <token>".
+    # Unset (the default) disables the endpoint.
+    metrics_token: str | None = None
 
     model_config = {"env_file": ".env"}
 

@@ -1,10 +1,11 @@
 import logging
+import secrets
 import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -64,10 +65,24 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 
+def require_metrics_token(authorization: str | None = Header(default=None)) -> None:
+    """Hide /metrics (404) unless METRICS_TOKEN is set and presented as a bearer token."""
+    token = settings.metrics_token
+    if not token or not authorization or not secrets.compare_digest(
+        authorization.encode(), f"Bearer {token}".encode()
+    ):
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
 if Instrumentator:
-    Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
+    Instrumentator().instrument(app).expose(
+        app,
+        endpoint="/metrics",
+        include_in_schema=False,
+        dependencies=[Depends(require_metrics_token)],
+    )
 else:  # pragma: no cover
-    @app.get("/metrics", include_in_schema=False)
+    @app.get("/metrics", include_in_schema=False, dependencies=[Depends(require_metrics_token)])
     async def metrics_fallback():
         return PlainTextResponse("http_requests_total 0\n")
 

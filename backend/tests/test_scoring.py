@@ -5,7 +5,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from app.services.scoring import (
     _check_advisory_conditions,
+    _collect_advisories,
     _generate_reason,
+    _reverse_geocode_batch,
     extract_features,
     score_routes,
 )
@@ -303,3 +305,86 @@ class TestScoreRoutes:
         # The good route should score higher
         assert result.scores[0].overall_score >= result.scores[1].overall_score
         assert result.recommended_route_index == 0
+
+
+# ---------------------------------------------------------------------------
+# Fixes: snow vs rain, wind speed field, missing weather, geocode failures
+# ---------------------------------------------------------------------------
+
+
+class TestAdvisoryFixes:
+    def test_heavy_snow_amount_does_not_trigger_rain_advisories(self):
+        wp = make_waypoint(weather=make_weather(weather_code=75, precipitation_mm=8.0))
+        types = [(t, s) for t, s, _ in _check_advisory_conditions(wp)]
+        assert ("heavy_snow", "danger") in types
+        assert not any(t in ("heavy_rain", "moderate_rain") for t, _ in types)
+
+    def test_rain_amount_still_triggers_rain_advisory(self):
+        wp = make_waypoint(weather=make_weather(weather_code=61, precipitation_mm=8.0))
+        types = [(t, s) for t, s, _ in _check_advisory_conditions(wp)]
+        assert ("heavy_rain", "danger") in types
+
+    @pytest.mark.asyncio
+    async def test_wind_advisory_has_speed_field_and_no_units_in_message(self):
+        wp = make_waypoint(weather=make_weather(wind_speed_kmh=62.3))
+        with patch("app.services.scoring._reverse_geocode_batch", new_callable=AsyncMock) as geo:
+            geo.return_value = {(wp.location.lat, wp.location.lng): "Barstow, CA"}
+            advisories = await _collect_advisories([wp])
+        assert advisories[0].type == "high_wind"
+        assert advisories[0].wind_speed_kmh == 62.3
+        assert advisories[0].message == "Strong winds near Barstow, CA"
+
+    @pytest.mark.asyncio
+    async def test_geocoding_failure_keeps_advisories_with_coordinates(self):
+        wp = make_waypoint(weather=make_weather(weather_code=95))
+        with patch("app.services.scoring._reverse_geocode_batch", new_callable=AsyncMock) as geo:
+            geo.side_effect = RuntimeError("boom")
+            advisories = await _collect_advisories([wp])
+        assert [a.type for a in advisories] == ["thunderstorm"]
+        assert "\u00b0" in advisories[0].message  # e.g. "35.1°N, 117.2°W"
+
+    @pytest.mark.asyncio
+    async def test_unreadable_geocode_response_falls_back_to_coordinates(self):
+        class Html:
+            status_code = 200
+
+            def json(self):
+                raise ValueError("not JSON")
+
+        with patch("app.services.scoring.geocode_client.get", new_callable=AsyncMock) as get:
+            get.return_value = Html()
+            names = await _reverse_geocode_batch([(35.1, -117.2)])
+        assert names[(35.1, -117.2)] == "35.1\u00b0N, 117.2\u00b0W"
+
+
+class TestMissingWeatherScoring:
+    @pytest.mark.asyncio
+    async def test_route_without_weather_is_not_scored_as_perfect(self):
+        stormy = [make_waypoint(weather=make_weather(weather_code=95, precipitation_mm=9.0,
+                                                    precipitation_probability=95, wind_speed_kmh=70))
+                  for _ in range(4)]
+        unknown = [make_waypoint(weather=None) for _ in range(4)]
+        routes = [
+            make_route(route_index=0, total_duration_minutes=100, waypoints=stormy),
+            make_route(route_index=1, total_duration_minutes=100, waypoints=unknown),
+        ]
+        with patch("app.services.scoring._reverse_geocode_batch", new_callable=AsyncMock) as geo:
+            geo.return_value = {}
+            rec = await score_routes(routes)
+        # Same duration, unknown weather assumed similar to the known route.
+        assert abs(rec.scores[0].overall_score - rec.scores[1].overall_score) < 0.5
+        assert "weather data unavailable" in rec.scores[1].recommendation_reason
+
+
+def test_model_artifact_matches_installed_scikit_learn():
+    """The model must be saved with the scikit-learn version in requirements.txt."""
+    import warnings
+
+    import joblib
+    from sklearn.exceptions import InconsistentVersionWarning
+
+    from app.services.scoring import _MODEL_PATH
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", InconsistentVersionWarning)
+        joblib.load(_MODEL_PATH)

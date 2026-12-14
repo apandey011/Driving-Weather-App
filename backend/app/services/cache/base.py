@@ -11,12 +11,10 @@ DEFAULT_TTL = 30 * 60  # 30 minutes
 MAX_ENTRIES = 100
 
 
-def make_cache_key(origin: str, destination: str, departure_time_iso: str | None) -> str:
-    dt_rounded = ""
-    if departure_time_iso:
-        dt_rounded = departure_time_iso[:13]  # "2026-02-16T10"
+def make_cache_key(origin: str, destination: str, departure_key: str | None) -> str:
+    """departure_key identifies the departure exactly (see routes._departure_cache_key)."""
     raw = json.dumps(
-        [origin.lower().strip(), destination.lower().strip(), dt_rounded],
+        [origin.lower().strip(), destination.lower().strip(), departure_key or ""],
         sort_keys=True,
     )
     return hashlib.sha256(raw.encode()).hexdigest()
@@ -24,8 +22,8 @@ def make_cache_key(origin: str, destination: str, departure_time_iso: str | None
 
 class BaseRouteCache(ABC):
     @staticmethod
-    def make_key(origin: str, destination: str, departure_time_iso: str | None) -> str:
-        return make_cache_key(origin, destination, departure_time_iso)
+    def make_key(origin: str, destination: str, departure_key: str | None) -> str:
+        return make_cache_key(origin, destination, departure_key)
 
     @abstractmethod
     def get(self, key: str) -> Any | None:

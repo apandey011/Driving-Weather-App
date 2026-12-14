@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -56,6 +56,36 @@ WMO_CODES = {
 
 _semaphore = asyncio.Semaphore(5)
 
+# WMO codes at or above this describe precipitation (drizzle, rain, snow,
+# showers, thunderstorms). Open-Meteo reports these for the preceding hour;
+# cloud and fog codes are instantaneous.
+_FIRST_PRECIP_CODE = 51
+
+
+def weather_time_key(t: datetime) -> tuple[datetime, bool]:
+    """Group times that map to the same forecast hours (see _hour_slots)."""
+    utc_time = _as_utc(t)
+    return utc_time.replace(minute=0, second=0, microsecond=0), utc_time.minute >= 30
+
+
+def _as_utc(t: datetime) -> datetime:
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return t.astimezone(timezone.utc)
+
+
+def _hour_slots(utc_time: datetime) -> tuple[int, int]:
+    """Indexes into an hourly array that starts at 00:00 UTC of utc_time's date.
+
+    Returns (nearest, following): ``nearest`` is the closest hour, used for
+    instantaneous values (temperature, wind, humidity, daylight); ``following``
+    is the next full hour, whose preceding-hour values (precipitation,
+    precipitation probability, precipitation weather codes) cover the time
+    from utc_time's hour until then.
+    """
+    nearest = utc_time.hour + (1 if utc_time.minute >= 30 else 0)
+    return nearest, utc_time.hour + 1
+
 
 async def _fetch_weather_for_point(
     client: httpx.AsyncClient,
@@ -63,15 +93,14 @@ async def _fetch_weather_for_point(
     lng: float,
     target_time: datetime,
 ) -> WeatherData:
-    """Fetch hourly forecast for a single point and extract the closest hour.
+    """Fetch the hourly forecast for a point and pick the hours for target_time.
 
-    Open-Meteo is asked for GMT timestamps so the hourly array lines up with
-    the UTC hour of ``target_time`` (index = UTC hour).
+    Open-Meteo is asked for GMT timestamps over two days (so the following
+    hour exists late in the day), making index = hours since 00:00 UTC.
     """
-    if target_time.tzinfo is None:
-        target_time = target_time.replace(tzinfo=timezone.utc)
-    utc_time = target_time.astimezone(timezone.utc)
+    utc_time = _as_utc(target_time)
     date_str = utc_time.strftime("%Y-%m-%d")
+    end_date_str = (utc_time + timedelta(days=1)).strftime("%Y-%m-%d")
     async with _semaphore:
         response = await request_with_retry(
             client,
@@ -82,7 +111,7 @@ async def _fetch_weather_for_point(
                 "longitude": round(lng, 4),
                 "hourly": ",".join(HOURLY_PARAMS),
                 "start_date": date_str,
-                "end_date": date_str,
+                "end_date": end_date_str,
                 "timezone": "GMT",
             },
         )
@@ -96,31 +125,71 @@ async def _fetch_weather_for_point(
 
     hourly = data["hourly"]
 
-    # Use the nearest hour index
-    idx = min(utc_time.hour, len(hourly["time"]) - 1)
+    last = len(hourly["time"]) - 1
+    nearest, following = (min(i, last) for i in _hour_slots(utc_time))
 
-    weather_code = hourly["weather_code"][idx]
+    # Precipitation codes come from the hour being driven through; otherwise
+    # use the sky (cloud/fog) at the nearest hour.
+    following_code = hourly["weather_code"][following]
+    nearest_code = hourly["weather_code"][nearest]
+    if following_code >= _FIRST_PRECIP_CODE or nearest_code >= _FIRST_PRECIP_CODE:
+        weather_code = following_code
+    else:
+        weather_code = nearest_code
+
     is_day_values = hourly.get("is_day")
     is_day = (
-        bool(is_day_values[idx])
-        if is_day_values and is_day_values[idx] is not None
+        bool(is_day_values[nearest])
+        if is_day_values and is_day_values[nearest] is not None
         else None
     )
 
     return WeatherData(
-        temperature_c=hourly["temperature_2m"][idx],
-        apparent_temperature_c=hourly["apparent_temperature"][idx],
-        precipitation_mm=hourly["precipitation"][idx],
-        precipitation_probability=hourly["precipitation_probability"][idx],
+        temperature_c=hourly["temperature_2m"][nearest],
+        apparent_temperature_c=hourly["apparent_temperature"][nearest],
+        precipitation_mm=hourly["precipitation"][following],
+        precipitation_probability=hourly["precipitation_probability"][following],
         weather_code=weather_code,
         weather_description=WMO_CODES.get(weather_code, "Unknown"),
-        wind_speed_kmh=hourly["wind_speed_10m"][idx],
-        humidity_percent=hourly["relative_humidity_2m"][idx],
+        wind_speed_kmh=hourly["wind_speed_10m"][nearest],
+        humidity_percent=hourly["relative_humidity_2m"][nearest],
         is_day=is_day,
     )
 
 
 client = httpx.AsyncClient(timeout=30.0)
+
+_timezone_cache: dict[tuple[float, float], str] = {}
+
+
+async def get_timezone(lat: float, lng: float) -> str | None:
+    """IANA time zone name for a point (e.g. "America/Los_Angeles"), or None."""
+    key = (round(lat, 2), round(lng, 2))
+    if key in _timezone_cache:
+        return _timezone_cache[key]
+    try:
+        async with _semaphore:
+            response = await request_with_retry(
+                client,
+                "GET",
+                OPEN_METEO_URL,
+                params={
+                    "latitude": round(lat, 4),
+                    "longitude": round(lng, 4),
+                    "timezone": "auto",
+                    "forecast_days": 1,
+                },
+            )
+        response.raise_for_status()
+        tz = response.json().get("timezone")
+    except Exception as exc:
+        logger.warning("Time zone lookup failed for (%s, %s): %s", lat, lng, exc)
+        return None
+    if not tz or tz in ("GMT", "UTC"):
+        # "auto" falls back to GMT when it can't resolve a zone.
+        return tz or None
+    _timezone_cache[key] = tz
+    return tz
 
 
 async def get_weather_for_waypoints(

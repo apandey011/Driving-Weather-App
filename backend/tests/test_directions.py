@@ -179,8 +179,33 @@ class TestGetRoutes:
         with pytest.raises(HTTPException) as exc_info:
             await get_routes("Nowhere", "Nowhere Else")
 
-        assert exc_info.value.status_code == 400
-        assert "ZERO_RESULTS" in str(exc_info.value.detail)
+        assert exc_info.value.status_code == 404
+        assert exc_info.value.detail == "No driving route found between those locations."
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_not_found_status_is_a_404_with_a_clear_message(self):
+        respx.get(DIRECTIONS_URL).mock(
+            return_value=httpx.Response(200, json=_directions_response(status="NOT_FOUND"))
+        )
+        with pytest.raises(HTTPException) as exc_info:
+            await get_routes("Nowhereville", "LA")
+
+        assert exc_info.value.status_code == 404
+        assert "Couldn't find one of those locations" in exc_info.value.detail
+
+    @pytest.mark.asyncio
+    @respx.mock
+    @pytest.mark.parametrize("status", ["REQUEST_DENIED", "OVER_QUERY_LIMIT", "UNKNOWN_ERROR"])
+    async def test_server_side_statuses_are_503_without_raw_code(self, status):
+        respx.get(DIRECTIONS_URL).mock(
+            return_value=httpx.Response(200, json=_directions_response(status=status))
+        )
+        with pytest.raises(HTTPException) as exc_info:
+            await get_routes("SF", "LA")
+
+        assert exc_info.value.status_code == 503
+        assert status not in exc_info.value.detail
 
     @pytest.mark.asyncio
     @respx.mock
@@ -207,7 +232,7 @@ class TestGetRoutes:
             await get_routes("SF", "LA")
 
         assert exc_info.value.status_code == 404
-        assert "No routes found" in str(exc_info.value.detail)
+        assert "No driving route found" in str(exc_info.value.detail)
 
     @pytest.mark.asyncio
     @respx.mock

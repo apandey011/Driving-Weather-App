@@ -16,6 +16,7 @@ from app.models import (
 )
 from app.rate_limit import SLOWAPI_AVAILABLE, limiter
 from app.services.cache import route_cache
+from tests.conftest import make_weather
 
 
 # ---------------------------------------------------------------------------
@@ -64,6 +65,13 @@ def _sample_waypoints() -> list[Waypoint]:
             weather=None,
         ),
     ]
+
+
+def _sample_waypoints_with_weather() -> list[Waypoint]:
+    waypoints = _sample_waypoints()
+    for wp in waypoints:
+        wp.weather = make_weather()
+    return waypoints
 
 
 def _sample_recommendation() -> RouteRecommendation:
@@ -178,7 +186,7 @@ class TestRouteWeatherEndpoint:
             patch("app.routes.score_routes", new_callable=AsyncMock) as mock_score,
         ):
             mock_routes.return_value = _sample_route_data()
-            mock_sample.return_value = _sample_waypoints()
+            mock_sample.side_effect = lambda *_: _sample_waypoints_with_weather()
             mock_weather.return_value = []
             mock_score.return_value = _sample_recommendation()
 
@@ -284,3 +292,84 @@ class TestRouteWeatherEndpoint:
 
             assert 429 in statuses
             assert "Rate limit exceeded" in details
+
+
+class TestDepartureAndCaching:
+    @pytest.fixture(autouse=True)
+    def _clear(self):
+        route_cache.clear()
+        storage = getattr(limiter, "_storage", None)
+        if storage is not None:
+            storage.reset()
+        yield
+        route_cache.clear()
+
+    async def _post(self, body: dict, sample_side_effect=None):
+        with (
+            patch("app.routes.get_routes", new_callable=AsyncMock) as mock_routes,
+            patch("app.routes.sample_route_points") as mock_sample,
+            patch("app.routes.get_weather_for_waypoints", new_callable=AsyncMock),
+            patch("app.routes.score_routes", new_callable=AsyncMock) as mock_score,
+        ):
+            mock_routes.return_value = _sample_route_data()
+            mock_sample.side_effect = sample_side_effect or (lambda *_: _sample_waypoints_with_weather())
+            mock_score.return_value = _sample_recommendation()
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                resp = await client.post("/api/route-weather", json=body)
+            return resp, mock_routes, mock_sample
+
+    @pytest.mark.asyncio
+    async def test_departure_local_is_read_in_origin_time_zone(self):
+        resp, _, mock_sample = await self._post(
+            {"origin": "SF", "destination": "LA", "departure_local": "2026-02-16T10:00"}
+        )
+        assert resp.status_code == 200
+        departure = mock_sample.call_args.args[1]
+        # 10:00 in Los Angeles (PST, UTC-8) is 18:00 UTC.
+        assert departure.astimezone(timezone.utc) == datetime(2026, 2, 16, 18, 0, tzinfo=timezone.utc)
+        assert resp.json()["origin_timezone"] == "America/Los_Angeles"
+
+    @pytest.mark.asyncio
+    async def test_departure_local_falls_back_to_departure_time(self, monkeypatch):
+        async def no_tz(lat, lng):
+            return None
+
+        monkeypatch.setattr("app.routes.get_timezone", no_tz)
+        resp, _, mock_sample = await self._post({
+            "origin": "SF",
+            "destination": "LA",
+            "departure_local": "2026-02-16T10:00",
+            "departure_time": "2026-02-16T15:00:00Z",
+        })
+        assert resp.status_code == 200
+        assert mock_sample.call_args.args[1] == datetime(2026, 2, 16, 15, 0, tzinfo=timezone.utc)
+        assert resp.json()["origin_timezone"] is None
+
+    @pytest.mark.asyncio
+    async def test_departure_time_alone_is_used_as_is(self):
+        resp, _, mock_sample = await self._post(
+            {"origin": "SF", "destination": "LA", "departure_time": "2026-02-16T15:00:00Z"}
+        )
+        assert resp.status_code == 200
+        assert mock_sample.call_args.args[1] == datetime(2026, 2, 16, 15, 0, tzinfo=timezone.utc)
+
+    @pytest.mark.asyncio
+    async def test_departures_in_the_same_hour_are_cached_separately(self):
+        _, first, _ = await self._post(
+            {"origin": "SF", "destination": "LA", "departure_local": "2026-02-16T10:05"}
+        )
+        _, second, _ = await self._post(
+            {"origin": "SF", "destination": "LA", "departure_local": "2026-02-16T10:50"}
+        )
+        assert first.call_count == 1
+        assert second.call_count == 1  # not served from the 10:05 entry
+
+    @pytest.mark.asyncio
+    async def test_results_with_missing_weather_are_not_cached(self):
+        body = {"origin": "SF", "destination": "LA", "departure_local": "2026-02-16T10:00"}
+        _, first, _ = await self._post(body, sample_side_effect=lambda *_: _sample_waypoints())
+        _, second, _ = await self._post(body, sample_side_effect=lambda *_: _sample_waypoints())
+        assert first.call_count == 1
+        assert second.call_count == 1  # fetched again instead of cached

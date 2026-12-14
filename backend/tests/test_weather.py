@@ -7,11 +7,14 @@ import pytest
 import respx
 
 from app.models import LatLng, Waypoint
+from app.services import weather as weather_service
 from app.services.weather import (
     HOURLY_PARAMS,
     OPEN_METEO_URL,
     WMO_CODES,
+    get_timezone,
     get_weather_for_waypoints,
+    weather_time_key,
 )
 
 
@@ -94,7 +97,7 @@ class TestGetWeatherForWaypoints:
         assert "latitude=37.77" in url
         assert "longitude=-122.42" in url
         assert "start_date=2026-02-16" in url
-        assert "end_date=2026-02-16" in url
+        assert "end_date=2026-02-17" in url
         assert "timezone=GMT" in url
         # Check hourly params
         for param in HOURLY_PARAMS:
@@ -151,7 +154,7 @@ class TestGetWeatherForWaypoints:
 
         url = str(route.calls[0].request.url)
         assert "start_date=2026-02-17" in url
-        assert "end_date=2026-02-17" in url
+        assert "end_date=2026-02-18" in url
         assert wp.weather is not None
         assert wp.weather.temperature_c == 4.0
 
@@ -267,3 +270,108 @@ class TestGetWeatherForWaypoints:
         assert wp2.weather is None
         assert wp3.weather is not None
         assert wp3.weather.temperature_c == 20.0
+
+
+def _ramp_response(hour_count: int = 48) -> dict:
+    """Every hourly series = its index, so assertions can read off indexes."""
+    data = _hourly_response(hour_count=hour_count)
+    for key in ("temperature_2m", "apparent_temperature", "precipitation",
+                "precipitation_probability", "wind_speed_10m", "relative_humidity_2m"):
+        data["hourly"][key] = list(range(hour_count))
+    return data
+
+
+def _wp_at(hour: int, minute: int) -> Waypoint:
+    return Waypoint(
+        location=LatLng(lat=37.77, lng=-122.42),
+        minutes_from_start=0,
+        estimated_time=datetime(2026, 2, 16, hour, minute, tzinfo=timezone.utc),
+    )
+
+
+class TestForecastHourSelection:
+    """Instant values come from the nearest hour; precipitation values (which
+    Open-Meteo reports for the preceding hour) from the hour after the time."""
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_early_in_the_hour(self):
+        respx.get(OPEN_METEO_URL).mock(return_value=httpx.Response(200, json=_ramp_response()))
+        wp = _wp_at(10, 10)
+        await get_weather_for_waypoints([wp])
+        assert wp.weather.temperature_c == 10  # nearest: 10:00
+        assert wp.weather.wind_speed_kmh == 10
+        assert wp.weather.precipitation_mm == 11  # 10:00-11:00 total, stamped 11:00
+        assert wp.weather.precipitation_probability == 11
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_late_in_the_hour(self):
+        respx.get(OPEN_METEO_URL).mock(return_value=httpx.Response(200, json=_ramp_response()))
+        wp = _wp_at(10, 40)
+        await get_weather_for_waypoints([wp])
+        assert wp.weather.temperature_c == 11  # nearest: 11:00
+        assert wp.weather.precipitation_mm == 11
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_late_evening_reads_into_the_next_day(self):
+        respx.get(OPEN_METEO_URL).mock(return_value=httpx.Response(200, json=_ramp_response()))
+        wp = _wp_at(23, 40)
+        await get_weather_for_waypoints([wp])
+        assert wp.weather.temperature_c == 24  # 00:00 the next day
+        assert wp.weather.precipitation_mm == 24
+
+    @pytest.mark.asyncio
+    @respx.mock
+    @pytest.mark.parametrize(
+        "nearest_code, following_code, expected",
+        [
+            (2, 61, 61),  # rain during the hour being driven -> rain
+            (61, 3, 3),   # rain ended before this hour -> the sky afterwards
+            (2, 3, 2),    # no rain -> sky at the nearest hour
+            (45, 2, 45),  # fog at the nearest hour
+        ],
+    )
+    async def test_weather_code_choice(self, nearest_code, following_code, expected):
+        data = _ramp_response()
+        codes = [0] * 48
+        codes[10] = nearest_code
+        codes[11] = following_code
+        data["hourly"]["weather_code"] = codes
+        respx.get(OPEN_METEO_URL).mock(return_value=httpx.Response(200, json=data))
+        wp = _wp_at(10, 10)
+        await get_weather_for_waypoints([wp])
+        assert wp.weather.weather_code == expected
+        assert wp.weather.weather_description == WMO_CODES[expected]
+
+    def test_time_key_groups_times_that_use_the_same_hours(self):
+        t = lambda h, m: datetime(2026, 2, 16, h, m, tzinfo=timezone.utc)  # noqa: E731
+        assert weather_time_key(t(10, 5)) == weather_time_key(t(10, 25))
+        assert weather_time_key(t(10, 25)) != weather_time_key(t(10, 35))
+        assert weather_time_key(t(10, 35)) != weather_time_key(t(11, 5))
+
+
+class TestGetTimezone:
+    @pytest.fixture(autouse=True)
+    def _clear_cache(self):
+        weather_service._timezone_cache.clear()
+        yield
+        weather_service._timezone_cache.clear()
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_returns_zone_name_and_caches_it(self):
+        route = respx.get(OPEN_METEO_URL).mock(
+            return_value=httpx.Response(200, json={"timezone": "America/New_York"})
+        )
+        assert await get_timezone(40.71, -74.0) == "America/New_York"
+        assert await get_timezone(40.712, -74.001) == "America/New_York"
+        assert route.call_count == 1
+        assert "timezone=auto" in str(route.calls[0].request.url)
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_failure_returns_none(self):
+        respx.get(OPEN_METEO_URL).mock(return_value=httpx.Response(400, json={"error": True}))
+        assert await get_timezone(40.71, -74.0) is None

@@ -23,11 +23,11 @@ class TestMakeKey:
         k2 = TTLCache.make_key("sf", "la", None)
         assert k1 == k2
 
-    def test_rounds_time_to_hour(self):
-        """Only the date+hour portion of departure_time matters ([:13])."""
-        k1 = TTLCache.make_key("SF", "LA", "2026-02-16T10:00:00Z")
-        k2 = TTLCache.make_key("SF", "LA", "2026-02-16T10:59:59Z")
-        assert k1 == k2
+    def test_departure_minutes_matter(self):
+        """Departures in the same hour must not share a cache entry."""
+        k1 = TTLCache.make_key("SF", "LA", "utc:2026-02-16T10:05")
+        k2 = TTLCache.make_key("SF", "LA", "utc:2026-02-16T10:50")
+        assert k1 != k2
 
     def test_different_inputs_differ(self):
         """Distinct logical inputs produce distinct keys."""

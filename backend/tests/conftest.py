@@ -9,6 +9,8 @@ os.environ.setdefault("FRONTEND_ORIGINS", "http://localhost:5173")
 
 from datetime import datetime, timezone
 
+import pytest
+
 from app.models import (
     LatLng,
     RouteWithWeather,
@@ -82,3 +84,13 @@ def make_route(
         total_distance_km=total_distance_km,
         waypoints=waypoints,
     )
+
+
+@pytest.fixture(autouse=True)
+def _stub_route_timezone_lookup(monkeypatch):
+    """The route handler looks up the origin's time zone over the network;
+    tests get a fixed zone unless they patch app.routes.get_timezone."""
+    async def fake_get_timezone(lat, lng):
+        return "America/Los_Angeles"
+
+    monkeypatch.setattr("app.routes.get_timezone", fake_get_timezone)

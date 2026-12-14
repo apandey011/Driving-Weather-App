@@ -3,13 +3,18 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, NaiveDatetime
 
 
 class RouteRequest(BaseModel):
     origin: str = Field(min_length=1, max_length=500)
     destination: str = Field(min_length=1, max_length=500)
+    # An exact moment. Used when departure_local is absent, or as a fallback
+    # when the origin's time zone can't be determined.
     departure_time: AwareDatetime | None = None
+    # Wall-clock time at the origin (what a user types into a "depart at"
+    # field). Takes precedence over departure_time. Omit both to leave now.
+    departure_local: NaiveDatetime | None = None
 
 
 class LatLng(BaseModel):
@@ -49,6 +54,8 @@ class WeatherAdvisory(BaseModel):
     type: str
     severity: Literal["warning", "danger"]
     message: str
+    # Set for wind advisories so clients can show the speed in their units.
+    wind_speed_kmh: float | None = None
 
 
 class RouteScore(BaseModel):
@@ -67,5 +74,8 @@ class RouteRecommendation(BaseModel):
 class MultiRouteResponse(BaseModel):
     origin_address: str
     destination_address: str
+    # IANA time zone of the origin (e.g. "America/Los_Angeles"); departure_local
+    # is read in this zone. None if it couldn't be determined.
+    origin_timezone: str | None = None
     routes: list[RouteWithWeather]
     recommendation: RouteRecommendation | None = None
