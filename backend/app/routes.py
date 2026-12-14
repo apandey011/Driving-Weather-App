@@ -131,11 +131,19 @@ async def route_weather(request: Request, payload: RouteRequest):
             recommendation=recommendation,
         )
         # Don't cache results with weather gaps (e.g. a brief Open-Meteo
-        # outage); the next request should try again.
-        if all(wp.weather is not None for r in route_results for wp in r.waypoints):
+        # outage), or a departure_local that couldn't be read in the origin's
+        # zone (the fallback depends on the caller); retry next time instead.
+        complete_weather = all(
+            wp.weather is not None for r in route_results for wp in r.waypoints
+        )
+        departure_resolved = payload.departure_local is None or origin_tz is not None
+        if complete_weather and departure_resolved:
             route_cache.set(cache_key, response)
         else:
-            logger.warning("Not caching route weather: some waypoints have no weather")
+            logger.warning(
+                "Not caching route weather (complete_weather=%s, departure_resolved=%s)",
+                complete_weather, departure_resolved,
+            )
         return response
     except HTTPException:
         raise

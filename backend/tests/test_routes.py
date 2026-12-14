@@ -373,3 +373,15 @@ class TestDepartureAndCaching:
         _, second, _ = await self._post(body, sample_side_effect=lambda *_: _sample_waypoints())
         assert first.call_count == 1
         assert second.call_count == 1  # fetched again instead of cached
+
+    @pytest.mark.asyncio
+    async def test_departure_local_without_time_zone_is_not_cached(self, monkeypatch):
+        async def no_tz(lat, lng):
+            return None
+
+        monkeypatch.setattr("app.routes.get_timezone", no_tz)
+        body = {"origin": "SF", "destination": "LA", "departure_local": "2026-02-16T10:00"}
+        _, first, _ = await self._post(body)
+        _, second, _ = await self._post(body)
+        assert first.call_count == 1
+        assert second.call_count == 1
