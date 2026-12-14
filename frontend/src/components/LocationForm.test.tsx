@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { forwardRef } from "react";
 import LocationForm from "./LocationForm";
@@ -157,5 +157,14 @@ describe("LocationForm", () => {
     expect(datetime).toHaveValue("");
     fireEvent.submit(datetime.closest("form")!);
     expect(onSubmit.mock.calls[1][2]).toBeUndefined();
+  });
+
+  it("accepts a past departure set by a shared link", () => {
+    const ref = { current: null as null | { fillAndSubmit: (...a: string[]) => void } };
+    render(<LocationForm ref={ref as never} onSubmit={vi.fn()} loading={false} />);
+    act(() => ref.current!.fillAndSubmit("SF", "LA", "SF", "LA", "2020-01-01T09:00"));
+    const datetime = document.querySelector('input[type="datetime-local"]') as HTMLInputElement;
+    expect(datetime).toHaveValue("2020-01-01T09:00");
+    expect(datetime.checkValidity()).toBe(true);
   });
 });

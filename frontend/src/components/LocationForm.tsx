@@ -20,6 +20,15 @@ function getMaxDateTimeString(): string {
   return getLocalDateTimeString(max);
 }
 
+// datetime-local strings (YYYY-MM-DDTHH:mm) compare correctly as text.
+function earlierOf(a: string, b: string): string {
+  return b && b < a ? b : a;
+}
+
+function laterOf(a: string, b: string): string {
+  return b && b > a ? b : a;
+}
+
 export interface LocationFormHandle {
   fillAndSubmit: (
     origin: string,
@@ -151,8 +160,10 @@ export default forwardRef<LocationFormHandle, Props>(
           <input
             type="datetime-local"
             value={departureTime}
-            min={getStartOfTodayString()}
-            max={getMaxDateTimeString()}
+            // Widen the picker's range to include a time set by a shared link,
+            // so a link with a past (or far-off) time doesn't block searching.
+            min={earlierOf(getStartOfTodayString(), departureTime)}
+            max={laterOf(getMaxDateTimeString(), departureTime)}
             onChange={(e) => setDepartureTime(e.target.value)}
             aria-label="Departure time at the starting location (empty to leave now)"
             title="Departure time at the starting location. Leave empty to leave now."
